@@ -264,6 +264,7 @@ def latin_to_cyrillic(text):
 
 # The (approximate) gender filter on the free-form `olim` field: utils/gender.py.
 from utils.gender import gender_sql  # noqa: E402
+from utils.search_log import log_search  # noqa: E402
 
 
 def _build_filter_clause(search, daraja, muassasa, ixtisoslik,
@@ -700,6 +701,8 @@ def data():
         fan_tarmoqi=fan_tarmoqi, ilmiy_kengash=ilmiy_kengash,
         sana_yil=sana_yil, scope=scope, gender=gender
     )
+    if search and page == 1:
+        log_search('dissertation', search, total)      # anonim: matn, tur, natijalar soni
 
     return jsonify({
         "records": rows,
@@ -985,6 +988,8 @@ def dashboard_search():
                 r['bookmarked'] = r.get('id') in marked
     except Exception:
         rows = []
+    if f['search'] and page == 1:
+        log_search('dissertation', f['search'], total)  # anonim: matn, tur, natijalar soni
     return jsonify({'records': rows, 'total': total, 'page': page,
                     'per_page': per_page, 'total_pages': total_pages,
                     'facets': facets, 'histogram': histogram,
