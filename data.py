@@ -1645,7 +1645,20 @@ def dissertation(id):
     missing_author = not (row.get('Olim') or '').strip()
     saturation = get_ixtisoslik_saturation(row.get('Ixtisoslik', ''))
     return render_template('dissertation.html', row=row, id=id, saturation=saturation,
-                           missing_author=missing_author)
+                           missing_author=missing_author,
+                           sana_ishonchsiz=is_announcement_date_unreliable(id))
+
+
+def is_announcement_date_unreliable(dissertation_id):
+    """dissertations.sana_ishonchsiz (migration 028): `sana` asl e'lon sanasi
+    emasligi ma'lum (OAK 2026-11-12 da ommaviy ko'chirgan e'lonlar).
+
+    Alohida so'rov: ustun hali qo'shilmagan bazada sahifa ishlashda davom etadi."""
+    try:
+        return bool(_query_scalar(
+            "SELECT sana_ishonchsiz FROM dissertations WHERE id = %s", (dissertation_id,)))
+    except Exception:
+        return False
 
 
 @data_bp.route('/author/<path:name>')

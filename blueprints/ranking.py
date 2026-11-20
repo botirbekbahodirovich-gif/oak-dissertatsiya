@@ -264,6 +264,28 @@ def _latest_snapshot(kind):
     return result or None
 
 
+def _last_import_date():
+    """Reyting ma'lumoti saytga oxirgi marta yuklangan kun ('YYYY-MM-DD') yoki None.
+
+    Ikki manba jadvali bor: admin .xlsx yuklashi (h_index_snapshots.created_at)
+    va scripts/import_research_union.py (research_import_batches). Snapshot
+    sanasi ("holat") — manbadagi hisobot kuni; bu esa bizga kelgan kuni."""
+    key = 'ranking_last_import_v1'
+    cached = cache.get(key)
+    if cached is not None:
+        return cached or None
+    dates = []
+    for sql in ("SELECT MAX(created_at) FROM h_index_snapshots",
+                "SELECT MAX(COALESCE(completed_at, created_at)) FROM research_import_batches "
+                "WHERE status = 'completed' AND source = %s"):
+        rows = _safe_rows(sql, (SOURCE_NAME,) if '%s' in sql else None)
+        if rows and rows[0][0]:
+            dates.append(str(rows[0][0])[:10])
+    result = max(dates) if dates else ''
+    cache.set(key, result, timeout=_CACHE_TTL)
+    return result or None
+
+
 def _snapshot_list(kind):
     """Dropdown uchun: shu turdagi qatorlari bor snapshotlar [(id, 'YYYY-MM-DD')]."""
     table = 'h_index_scholars' if kind == 'scholars' else 'h_index_institutions'
@@ -568,6 +590,7 @@ def _render_ranking(active_tab):
         active_tab=active_tab,
         source_name=SOURCE_NAME,
         latest_date=latest_date,
+        last_import_date=_last_import_date(),
         scholar_snapshots=_snapshot_list('scholars'),
         institution_snapshots=_snapshot_list('institutions'),
         categories=sorted(categories),
