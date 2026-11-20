@@ -317,12 +317,12 @@ def resolve_degree(title, reg_number):
 _Q = r"[‘ʻ’'`ʼ]?"
 _SECTION_HEADERS = [
     ("ro_yxat_raqami", r"Диссерта(?:ция|сия) мавзуси р[ўо]" + _Q + r"й[хҳ]атга олинган рақам"
-                       r"|Dissertatsiya mavzusi ro" + _Q + r"yxatga olingan raqam"),
-    ("mavzu", r"Диссерта(?:ция|сия) мавзуси|Dissertatsiya mavzusi"),
+                       r"|Disserta(?:ts|s)iya mavzusi ro" + _Q + r"yxatga olingan raqam"),
+    ("mavzu", r"Диссерта(?:ция|сия) мавзуси|Disserta(?:ts|s)iya mavzusi"),
     ("ilmiy_rahbar", r"Илмий (?:ра[ҳх]бар|маслаҳатчи)|Ilmiy (?:rahbar|raxbar|maslahatchi)"),
     ("bajarilgan_muassasa", r"(?:Диссерта(?:ция|сия)|Илмий тадқиқот иши) "
                             r"бажари?(?:лган|лаётган|ган) муассаса"
-                            r"|(?:Dissertatsiya|Ilmiy tadqiqot ishi) bajarilgan muassasa"),
+                            r"|(?:Disserta(?:ts|s)iya|Ilmiy tadqiqot ishi) bajarilgan muassasa"),
     ("ik_muassasa", r"(?:ИК|Ик|Илмий [Кк]енгаш) фаолият кўрсатаётган муассаса"
                     r"|(?:IK|Ilmiy [Kk]engash) faoliyat ko" + _Q + r"rsatayotgan muassasa"),
     # Ba'zi e'lonlarda "ИК рақами" alohida maydon (34884) — aks holda IK
@@ -331,17 +331,25 @@ _SECTION_HEADERS = [
     ("opponentlar", r"Расмий оппоне(?:н)?тлар|Rasmiy opponentlar"),   # "оппонетлар" ham uchraydi
     ("yetakchi_tashkilot", r"[ЕЭ]такчи\s+ташкилот|(?:Yetakchi|Etakchi)\s+tashkilot"),
     ("yo_nalish", r"Диссерта(?:ция|сия)(?:нинг)? (?:йўналиши|ё\s*[‘ʻ’']\s*налиши)"
-                  r"|Dissertatsiya(?:ning)? yo" + _Q + r"nalishi"),
+                  r"|Disserta(?:ts|s)iya(?:ning)? yo" + _Q + r"nalishi"),
 ]
 # Bu ikki sarlavha ko'pincha qator o'rtasida keladi: "…, профессор. Етакчи
 # ташкилот: …" — ular har qanday bo'shliqdan keyin ham tan olinadi.
 _INLINE_HEADERS = ("yetakchi_tashkilot", "yo_nalish")
+# Yangi saytdagi lotin e'lonlarda bir paragrafga ikki maydon yopishib keladi:
+# "…, professor. Dissertasiya bajarilgan muassasa nomi: …" (1000991). Bu
+# sarlavhalar faqat gap tugaganidan keyin (". " yoki "; ") tan olinadi.
+_SENTENCE_HEADERS = ("ro_yxat_raqami", "ilmiy_rahbar", "bajarilgan_muassasa",
+                     "ik_muassasa", "opponentlar")
 _SECTION_RE = re.compile(
     r"(?m)^[ \t]*(?:" + "|".join(
         "(?P<%s>%s)" % (k, p) for k, p in _SECTION_HEADERS) + ")"
     + "|(?<=\\s)(?:" + "|".join(
         "(?P<%s__inline>%s)" % (k, p) for k, p in _SECTION_HEADERS
-        if k in _INLINE_HEADERS) + ")")
+        if k in _INLINE_HEADERS) + ")"
+    + "|(?<=[.;]\\s)(?:" + "|".join(
+        "(?P<%s__sentence>%s)" % (k, p) for k, p in _SECTION_HEADERS
+        if k in _SENTENCE_HEADERS) + ")")
 
 # Ba'zi e'lonlar kirill matn ichida lotin "ç ş ö ğ" bilan yozilgan
 # ("Етакçи таşкилот", "Мухаммадовиç") — kirill harfi yonida bo'lsa almashtiriladi.

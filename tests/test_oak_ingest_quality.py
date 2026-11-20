@@ -379,6 +379,46 @@ class RepeatLinkingTests(unittest.TestCase):
         self.assertFalse(any(s.lstrip().startswith(("INSERT", "UPDATE")) for s in conn.sql()))
 
 
+class GluedFieldTests(unittest.TestCase):
+    """Two "label: value" pairs in one paragraph (new site, Latin: 1000991;
+    old site: 26360, 23121) are split at the sentence end."""
+
+    def test_latin_dissertasiya_spelling_inside_a_paragraph(self):
+        text = ("Ilmiy rahbar: Xamrayeva Dilovar Tolibdjonovna, biologiya fanlari doktori, professor. "
+                "Dissertasiya bajarilgan muassasa nomi: O‘zbekiston Milliy universiteti\n"
+                "Yetakchi tashkilot: Jizzax davlat pedagogika universiteti. "
+                "Dissertasiya yo‘nalishi: nazariy va amaliy ahamiyatga molik")
+        p = scraper.parse_announcement(text)
+        self.assertEqual(p["ilmiy_rahbar"],
+                         "Xamrayeva Dilovar Tolibdjonovna, biologiya fanlari doktori, professor")
+        self.assertEqual(p["bajarilgan_muassasa"], "O‘zbekiston Milliy universiteti")
+        self.assertEqual(p["yetakchi_tashkilot"], "Jizzax davlat pedagogika universiteti")
+        self.assertEqual(p["yo_nalish"], "nazariy va amaliy ahamiyatga molik")
+
+    def test_cyrillic_fields_glued_after_a_full_stop(self):
+        text = ("Диссертация мавзуси рўйхатга олинган рақам: B2022.2.PhD/San.184. "
+                "Илмий раҳбар Ризаев Амонулла Зуфарович, санъатшунослик фанлари номзоди, профессор\n"
+                "Диссертация бажарилган муассаса номи: Андижон давлат университети. "
+                "ИК фаолият кўрсатаётган муассаса номи, ИК рақами: Наманган давлат университети, "
+                "PhD.03/30.04.2021.F.76.01. "
+                "Расмий оппонентлар: Алиев Вали Ганиевич, фан доктори; Валиев Али Ганиевич, фан доктори")
+        p = scraper.parse_announcement(text)
+        self.assertEqual(p["ro_yxat_raqami"], "B2022.2.PhD/San.184")
+        self.assertTrue(p["ilmiy_rahbar"].startswith("Ризаев Амонулла Зуфарович"))
+        self.assertEqual(p["bajarilgan_muassasa"], "Андижон давлат университети")
+        self.assertTrue(p["ik_muassasa"].startswith("Наманган давлат университети"))
+        self.assertNotIn("оппонент", p["ik_muassasa"])
+        self.assertEqual(len(p["opponentlar_list"]), 2)
+
+    def test_header_words_inside_a_sentence_are_not_headers(self):
+        # No sentence end before "Илмий раҳбар" -> it stays part of the value.
+        text = ("Диссертация бажарилган муассаса номи: Институт, Илмий раҳбар номидаги бўлим\n"
+                "Етакчи ташкилот: Университет")
+        sections = scraper.split_sections(text)
+        self.assertEqual(sections["bajarilgan_muassasa"], "Институт, Илмий раҳбар номидаги бўлим")
+        self.assertNotIn("ilmiy_rahbar", sections)
+
+
 class MigrationTests(unittest.TestCase):
     UP = (ROOT / "migrations" / "028_oak_ingest_quality.sql").read_text(encoding="utf-8")
     DOWN = (ROOT / "migrations" / "rollback" / "028_oak_ingest_quality.down.sql").read_text(encoding="utf-8")
