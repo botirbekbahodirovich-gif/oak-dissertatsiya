@@ -1,0 +1,431 @@
+"""OAK ingest quality (2026-11 audit, sprint 1): degree source, specialty
+name, person/registration keys, repeat linking, review queue, sections.
+
+Offline: tests/fixtures/oak_api/ holds real /api/elonlar/<id> answers.
+
+Run:
+    python3 -m unittest tests.test_oak_ingest_quality -v
+"""
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("APP_ENV", "testing")
+os.environ.setdefault("SESSION_SECRET", "oak-ingest-test-secret")
+os.environ["DATABASE_URL"] = ""
+os.environ["POSTGRES_URL"] = ""
+
+import scraper  # noqa: E402
+from tests.test_oak_notify_single_path import FakeConn, _fake_modules  # noqa: E402
+from utils.person_key import person_key  # noqa: E402
+from utils.reg_number import parse_reg_number, reg_degree, reg_key  # noqa: E402
+
+FX = ROOT / "tests" / "fixtures" / "oak_api"
+
+
+def fx(name):
+    return json.loads((FX / name).read_text(encoding="utf-8"))
+
+
+def record(api_item):
+    it = scraper.api_list_item(api_item)
+    return scraper._build_record(it, scraper.parse_announcement(it["raw_text"]))
+
+
+def item(title, fields):
+    return {"id": "1000500", "date": "20.11.2026", "title": title,
+            "fields": [{"label": k, "value": v} for k, v in fields.items()]}
+
+
+TITLE_PHD = "Каримов Анвар Бахтиёровичнинг фалсафа доктори (PhD) диссертацияси ҳимояси ҳақида эълон"
+TITLE_DSC = "Каримов Анвар Бахтиёровичнинг фан доктори (DSc) диссертацияси ҳимояси ҳақида эълон"
+NUMBER = "Диссертация мавзуси рўйхатга олинган рақам"
+COUNCIL = "ИК фаолият кўрсатаётган муассаса номи, ИК рақами"
+OPPONENTS = "Расмий оппонентлар"
+TOPIC = "Диссертация мавзуси, ихтисослик шифри"
+
+
+class PersonKeyTests(unittest.TestCase):
+    def test_cyrillic_and_latin_spellings_share_a_key(self):
+        pairs = [
+            ("Мехмоналиев Улуғбек Эркинжон ўғли", "Mexmonaliyev Ulug‘bek Erkinjon o‘g‘li"),
+            ("Узакова Умида Рузиевна", "Uzakova Umida Ruziyevna"),
+            ("Турдикулова Эъзозхон Эркинжон қизи", "Turdikulova E’zozxon Erkinjon qizi"),
+            ("Абдураҳмонович", "Abduraxmonovich"),
+        ]
+        for cyr, lat in pairs:
+            self.assertEqual(person_key(cyr), person_key(lat), cyr)
+
+    def test_every_apostrophe_variant_is_the_same(self):
+        keys = {person_key("Gaffarov Sho" + a + "kir") for a in "'’‘ʻʼ`"}
+        self.assertEqual(len(keys), 1)
+        self.assertEqual(person_key("O‘g‘li"), person_key("Ogli"))
+
+    def test_yo_and_e_spellings_share_a_key(self):
+        self.assertEqual(person_key("Мирзахаликов Бобир Бахтиёрович"),
+                         person_key("Мирзахаликов Бобир Бахтиерович"))
+        self.assertEqual(person_key("Ризаев Элёр"), person_key("Ризаев Элер"))
+
+    def test_spacing_case_and_mixed_script_letters(self):
+        self.assertEqual(person_key("  Тажибоев   Ботир  "), person_key("тажибоев ботир"))
+        # Latin "A" typed as the first letter of a Cyrillic surname.
+        self.assertEqual(person_key("Aбдуллаев Рустам"), person_key("Абдуллаев Рустам"))
+
+    def test_different_people_keep_different_keys(self):
+        self.assertNotEqual(person_key("Каримов Анвар"), person_key("Каримова Анвар"))
+        self.assertNotEqual(person_key("Каримов Анвар"), person_key("Анвар Каримов"))
+        self.assertNotEqual(person_key("Сабирова Гулноза Садиковна"),
+                            person_key("Сабирова Гулноза Хидирбаевна"))
+
+    def test_empty(self):
+        self.assertEqual(person_key(""), "")
+        self.assertEqual(person_key(None), "")
+        self.assertEqual(person_key(" . "), "")
+
+
+class RegNumberTests(unittest.TestCase):
+    def test_plain_number(self):
+        self.assertEqual(parse_reg_number("B2025.2.PhD/Ped10153"),
+                         {"year": 2025, "period": 2, "degree": "PhD", "field": "Ped", "seq": 10153})
+
+    def test_source_spellings_give_one_key(self):
+        same = ["B2025.2.PhD/Ped10153", "В2025.2.PhD/Ped10153",      # Cyrillic В
+                "№ B2025.2.PhD/Ped10153.", "и: B2025.2.PhD/Ped 10153",
+                "В 2025.2.PhD/Ped.10153", "B2025.2.PhD./Ped10153",
+                "Б2025.2.ПҳД/Пед10153"]
+        self.assertEqual({reg_key(s) for s in same}, {"PhD/Ped10153"})
+
+    def test_year_and_period_are_not_part_of_the_key(self):
+        self.assertEqual(reg_key("B2021.3.PhD/Gr45"), reg_key("B2018.1.PhD/Gr45"))
+
+    def test_degree_and_field_are_part_of_the_key(self):
+        self.assertNotEqual(reg_key("B2024.2.PhD/Ped898"), reg_key("B2024.2.DSc/Ped898"))
+        self.assertNotEqual(reg_key("B2024.2.PhD/Ped898"), reg_key("B2024.2.PhD/Tib898"))
+        self.assertEqual(reg_key("B2025.2.DSc/Т928"), "DSc/T928")      # Cyrillic Т
+
+    def test_degree_from_number(self):
+        self.assertEqual(reg_degree("B2024.3.DSc/Tib1121."), "DSc")
+        self.assertEqual(reg_degree("Б2022.2.ПҳД/Ю760"), "PhD")
+
+    def test_not_a_registration_number(self):
+        for bad in ("", None, "В2024", "Илмий", "DSc.03/30.12.2019.Ped.34.01"):
+            self.assertIsNone(parse_reg_number(bad), bad)
+            self.assertEqual(reg_key(bad), "")
+
+
+class DegreeTests(unittest.TestCase):
+    """Degree comes only from the title and the registration number."""
+
+    def test_council_code_never_decides(self):
+        # The audit's main bug: a PhD announcement whose text holds "DSc.03/…"
+        # and "(DSc)" opponents was stored as DSc.
+        rec = record(item(TITLE_PHD, {
+            NUMBER: "B2025.1.PhD/Ped8994",
+            COUNCIL: "Тошкент давлат университети, DSc.03/30.12.2019.Ped.34.01",
+            OPPONENTS: "Алиев Вали Ганиевич, педагогика фанлари доктори (DSc), профессор",
+        }))
+        self.assertEqual(rec["Daraja"], "PhD")
+        self.assertIsNone(rec["Daraja sabab"])
+
+    def test_no_title_degree_and_no_number_is_empty_and_queued(self):
+        rec = record(item("Каримов Анвар Бахтиёрович диссертацияси ҳимояси ҳақида эълон", {
+            COUNCIL: "Тошкент давлат университети, DSc.03/30.12.2019.Ped.34.01",
+            OPPONENTS: "Алиев Вали Ганиевич, фан доктори (DSc)",
+        }))
+        self.assertEqual(rec["Daraja"], "")
+        self.assertEqual(rec["Daraja sabab"], "daraja_yoq")
+
+    def test_api_degree_field_is_ignored(self):
+        raw = item("Каримов Анвар Бахтиёрович диссертацияси", {})
+        raw["degree"] = "DSc"
+        self.assertEqual(record(raw)["Daraja"], "")
+
+    def test_title_only_and_number_only(self):
+        self.assertEqual(scraper.resolve_degree(TITLE_DSC, ""), ("DSc", None))
+        self.assertEqual(scraper.resolve_degree("Эълон", "B2024.3.DSc/Tib1121"), ("DSc", None))
+        self.assertEqual(scraper.resolve_degree(TITLE_PHD, "B2025.1.PhD/Yu1760"), ("PhD", None))
+
+    def test_conflict_keeps_the_title_and_is_queued(self):
+        self.assertEqual(scraper.resolve_degree(TITLE_DSC, "B2025.1.PhD/Ped8994"),
+                         ("DSc", "daraja_zid"))
+        rec = record(item(TITLE_DSC, {NUMBER: "B2025.1.PhD/Ped8994"}))
+        self.assertEqual((rec["Daraja"], rec["Daraja sabab"]), ("DSc", "daraja_zid"))
+        self.assertEqual((rec["Daraja sarlavhada"], rec["Daraja raqamda"]), ("DSc", "PhD"))
+
+    def test_title_spellings(self):
+        t = scraper.degree_from_title
+        self.assertEqual(t("Форманова Шоиранинг педагогика фанлари доктори (DSc) диссертацияси"), "DSc")
+        self.assertEqual(t("Байкунусова Гулмиранинг фан доктори (DSс) диссертацияси"), "DSc")  # Cyrillic с
+        self.assertEqual(t("Исаев Жаҳонгирнинг иқтисодиёт фанлари бўйича фалсафа доктори (PhD)"), "PhD")
+        self.assertEqual(t("Aliyev Valining falsafa doktori (PhD) dissertatsiyasi"), "PhD")
+        self.assertEqual(t("Aliyev Valining fan doktori (DSc) dissertatsiyasi"), "DSc")
+
+    def test_parse_announcement_degree_is_the_number_degree(self):
+        text = (NUMBER + ": B2025.1.PhD/Ped8994\n" + COUNCIL
+                + ": Университет, DSc.03/30.12.2019.Ped.34.01\n"
+                + OPPONENTS + ": Алиев Вали Ганиевич, фан доктори (DSc)")
+        self.assertEqual(scraper.parse_announcement(text)["daraja"], "PhD")
+        self.assertEqual(scraper.parse_announcement(OPPONENTS + ": фан доктори (DSc)")["daraja"], "")
+
+    def test_real_announcements(self):
+        self.assertEqual(record(fx("elon_30574.json"))["Daraja"], "PhD")
+        self.assertEqual(record(fx("elon_1000000.json"))["Daraja"], "DSc")
+
+
+class SpecialtyNameTests(unittest.TestCase):
+    def test_name_after_code(self):
+        rec = record(fx("elon_30574.json"))
+        self.assertEqual(rec["Ixtisoslik shifrlari"], "12.00.03")
+        self.assertEqual(rec["Ixtisoslik nomi"],
+                         "Фуқаролик ҳуқуқи. Тадбиркорлик ҳуқуқи. Оила ҳуқуқи. "
+                         "Халқаро хусусий ҳуқуқ (юридик фанлар)")
+
+    def test_several_codes_follow_the_code_order(self):
+        names = scraper.specialty_names(
+            "«Mavzu matni yigirma belgidan uzun», 13.00.05 – Ижтимоий педагогика "
+            "(педагогика фанлари); 08.00.13 – Менежмент (иқтисодиёт фанлари).")
+        self.assertEqual(names, "Менежмент (иқтисодиёт фанлари); "
+                                "Ижтимоий педагогика (педагогика фанлари)")
+
+    def test_code_without_a_name(self):
+        self.assertEqual(scraper.specialty_names("«Мавзу», 14.00.05 – "), "")
+        self.assertEqual(scraper.specialty_names("«Мавзу», 14.00.05"), "")
+        self.assertEqual(scraper.specialty_names(""), "")
+
+    def test_one_named_one_unnamed(self):
+        self.assertEqual(scraper.specialty_names("«Мавзу», 08.00.07, 08.00.08 – Бухгалтерия ҳисоби."),
+                         "Бухгалтерия ҳисоби")
+
+    def test_quoted_name_after_a_dash(self):
+        self.assertEqual(
+            scraper.specialty_names("“Мавзу матни”, 01.01.02 – “Дифференциал тенгламалар ва "
+                                    "математик физика” (физика-математика фанлари)"),
+            "Дифференциал тенгламалар ва математик физика (физика-математика фанлари)")
+        # No dash: the quoted text after the code is the topic, not a name.
+        self.assertEqual(scraper.specialty_names("13.00.01 «Узоқ мавзу матни шу ерда»"), "")
+
+    def test_entities_and_trailing_words(self):
+        self.assertEqual(scraper.specialty_names("«М», 07.00.01 – Ўзбекистон тарихи ихтисослиги бўйича"),
+                         "Ўзбекистон тарихи")
+        self.assertEqual(scraper.specialty_names("«М», 07.00.08 – &not; Фан тарихи"), "Фан тарихи")
+
+    def test_old_doctoral_title_is_dsc(self):
+        self.assertEqual(scraper.resolve_degree(
+            "Каримов Анвар Бахтиёровичнинг докторлик диссертацияси ҳимояси ҳақида эълон",
+            "28.04.2016/В2016.2.Т659"), ("DSc", None))
+
+    def test_latin(self):
+        self.assertEqual(scraper.specialty_names("“Mavzu”, 13.00.02 – Ta’lim va tarbiya nazariyasi."),
+                         "Ta’lim va tarbiya nazariyasi")
+
+    def test_value_is_inserted(self):
+        rec = record(fx("elon_30574.json"))
+        values = scraper._item_values(rec)
+        self.assertEqual(len(values), scraper._INSERT_SQL.count("%s"))
+        self.assertIn(rec["Ixtisoslik nomi"], values)
+        self.assertIn("first_seen_at", scraper._INSERT_SQL)
+        self.assertIn("NOW()", scraper._INSERT_SQL)
+
+
+class SectionTests(unittest.TestCase):
+    def test_cyrillic_announcement(self):
+        s = scraper.extract_sections(fx("elon_30574.json"))
+        self.assertTrue(s["maqsad"])
+        self.assertTrue(s["ilmiy_yangilik"])
+        self.assertTrue(s["joriy_qilinish"])
+        self.assertEqual(s["boshqa"], {})
+        self.assertEqual(s["ilmiy_yangilik"].count("\n") + 1, 4)      # 4 paragraphs
+
+    def test_latin_announcement_skips_the_general_section(self):
+        detail = fx("elon_1000001.json")
+        s = scraper.extract_sections(detail)
+        self.assertTrue(s["maqsad"] and s["ilmiy_yangilik"] and s["joriy_qilinish"])
+        general = next(x for x in detail["sections"] if x["title"].startswith("Umumiy"))
+        self.assertNotIn(general["paragraphs"][0][:40], json.dumps(s, ensure_ascii=False))
+
+    def test_text_glued_to_the_heading(self):
+        # 1000000: "Тадқиқотнинг мақсади орофарингеал ва …" is the whole title.
+        detail = fx("elon_1000000.json")
+        s = scraper.extract_sections(detail)
+        self.assertTrue(s["maqsad"])
+        self.assertFalse(s["maqsad"].lower().startswith("тадқиқотнинг мақсади"))
+        self.assertIn("микробиота", s["maqsad"])
+
+    def test_unknown_sections_are_kept(self):
+        s = scraper.extract_sections(fx("elon_134.json"))
+        self.assertTrue(s["maqsad"])
+        self.assertTrue(any("Нашр" in k for k in s["boshqa"]))
+
+    def test_empty(self):
+        empty = {"maqsad": "", "ilmiy_yangilik": "", "joriy_qilinish": "", "boshqa": {}}
+        self.assertEqual(scraper.extract_sections(None), empty)
+        self.assertEqual(scraper.extract_sections({"sections": []}), empty)
+
+    def test_save_writes_one_row(self):
+        conn = FakeConn()
+        with mock.patch.object(scraper, "fetch_item_detail", lambda i: fx("elon_30574.json")):
+            self.assertTrue(scraper.save_sections(conn, 77, 30574, "https://oak.uz/x"))
+        sql = [s for s in conn.sql() if "dissertation_sections" in s]
+        self.assertEqual(len(sql), 1)
+        self.assertIn(("commit",), conn.log)
+
+    def test_failed_fetch_writes_nothing_and_does_not_raise(self):
+        conn = FakeConn()
+        with mock.patch.object(scraper, "fetch_item_detail", lambda i: None):
+            self.assertFalse(scraper.save_sections(conn, 77, 30574))
+        self.assertEqual(conn.sql(), [])
+
+        def boom(i):
+            raise RuntimeError("tarmoq")
+        with mock.patch.object(scraper, "fetch_item_detail", boom), \
+                self.assertLogs("scraper", level="ERROR"):
+            self.assertFalse(scraper.save_sections(conn, 77, 30574))
+
+
+class RepeatLinkingTests(unittest.TestCase):
+    """Same person + same registration number: kept, linked, queued."""
+
+    def _save(self, rec, earlier):
+        """earlier: (id, sana) of the row find_related returns, or None."""
+        log = []
+        conn = FakeConn(log=log, rules=[
+            ("INSERT INTO dissertations", lambda p: [(900,)]),
+            ("SELECT id, sana FROM dissertations", lambda p: [earlier] if earlier else []),
+        ])
+        with mock.patch.dict(sys.modules, _fake_modules(lambda: conn)):
+            status = scraper.db_save_one(conn, rec)
+        return status, [e for e in log if e[0] == "execute"]
+
+    def _rec(self, date="20.11.2026", title=TITLE_PHD, number="B2025.2.PhD/Ped10153"):
+        raw = item(title, {NUMBER: number})
+        raw["date"] = date
+        return record(raw)
+
+    def test_keys_are_stored(self):
+        rec = self._rec()
+        self.assertEqual(rec["Ism kaliti"], person_key("Каримов Анвар Бахтиёрович"))
+        self.assertEqual(rec["Raqam kaliti"], "PhD/Ped10153")
+        self.assertIn(rec["Ism kaliti"], scraper._item_values(rec))
+
+    def test_first_announcement_is_not_linked(self):
+        rec = self._rec()
+        status, sql = self._save(rec, None)
+        self.assertEqual(status, ("added", 900))
+        self.assertIsNone(rec["Munosabat"])
+        self.assertFalse(any("oak_ingest_review" in s[1] for s in sql))
+
+    def test_same_date_is_a_duplicate_kept_and_queued(self):
+        rec = self._rec(date="20.11.2026")
+        status, sql = self._save(rec, (41, "20.11.2026"))
+        self.assertEqual(status, ("added", 900))                 # not dropped
+        self.assertEqual(rec["Munosabat"], "dublikat")
+        update = next(s for s in sql if s[1].startswith("UPDATE dissertations SET related_id"))
+        self.assertEqual(tuple(update[2]), (41, "dublikat", 900))
+        review = next(s for s in sql if "oak_ingest_review" in s[1])
+        self.assertEqual(tuple(review[2])[:3], (900, "dublikat", 41))
+        pair = next(s for s in sql if "duplicate_candidates" in s[1])
+        self.assertEqual(tuple(pair[2])[:2], (41, 900))          # record_id_1 < record_id_2
+
+    def test_other_date_is_a_reannouncement(self):
+        rec = self._rec(date="20.11.2026")
+        _, sql = self._save(rec, (41, "16.02.2026"))
+        self.assertEqual(rec["Munosabat"], "qayta_elon")
+        self.assertFalse(any("duplicate_candidates" in s[1] for s in sql))
+        review = next(s for s in sql if "oak_ingest_review" in s[1])
+        self.assertEqual(tuple(review[2])[:3], (900, "qayta_elon", 41))
+
+    def test_number_alone_is_not_enough(self):
+        # No name -> no lookup at all (one number is shared by different people).
+        rec = self._rec()
+        rec["Ism kaliti"] = ""
+        _, sql = self._save(rec, (41, "20.11.2026"))
+        self.assertFalse(any("SELECT id, sana" in s[1] for s in sql))
+        self.assertIsNone(rec["Munosabat"])
+
+    def test_lookup_uses_both_keys_and_skips_itself(self):
+        rec = self._rec()
+        _, sql = self._save(rec, None)
+        lookup = next(s for s in sql if "SELECT id, sana" in s[1])
+        self.assertEqual(tuple(lookup[2]), (rec["Ism kaliti"], "PhD/Ped10153", "1000500"))
+        self.assertIn("name_key = %s AND reg_key = %s", scraper._RELATED_SQL)
+
+    def test_degree_conflict_is_queued_with_both_values(self):
+        rec = self._rec(title=TITLE_DSC, number="B2025.1.PhD/Ped8994")
+        _, sql = self._save(rec, None)
+        review = next(s for s in sql if "oak_ingest_review" in s[1])
+        self.assertEqual(tuple(review[2])[:3], (900, "daraja_zid", None))
+        details = json.loads(review[2][3])
+        self.assertEqual((details["sarlavhadagi_daraja"], details["raqamdagi_daraja"]),
+                         ("DSc", "PhD"))
+
+    def test_existing_oak_id_is_still_a_skip(self):
+        conn = FakeConn(rules=[("INSERT INTO dissertations", lambda p: [])])
+        with mock.patch.dict(sys.modules, _fake_modules(lambda: conn)):
+            self.assertEqual(scraper.db_save_one(conn, self._rec()), ("skip", None))
+        self.assertFalse(any("oak_ingest_review" in s for s in conn.sql()))
+
+    def test_dry_run_reports_the_relation_without_writing(self):
+        rec = self._rec()
+        conn = FakeConn(rules=[("SELECT 1 FROM dissertations WHERE oak_id", lambda p: []),
+                               ("SELECT id, sana FROM dissertations",
+                                lambda p: [(41, "01.01.2026")])])
+        self.assertEqual(scraper.db_would_insert(conn, rec), "added")
+        self.assertEqual(rec["Munosabat"], "qayta_elon")
+        self.assertFalse(any(s.lstrip().startswith(("INSERT", "UPDATE")) for s in conn.sql()))
+
+
+class MigrationTests(unittest.TestCase):
+    UP = (ROOT / "migrations" / "028_oak_ingest_quality.sql").read_text(encoding="utf-8")
+    DOWN = (ROOT / "migrations" / "rollback" / "028_oak_ingest_quality.down.sql").read_text(encoding="utf-8")
+
+    def test_additive_and_idempotent(self):
+        body = "\n".join(ln for ln in self.UP.splitlines() if not ln.lstrip().startswith("--"))
+        for word in ("DROP ", "DELETE FROM", "TRUNCATE", "ALTER COLUMN", "RENAME"):
+            self.assertNotIn(word, body.upper(), word)
+        self.assertEqual(body.count("ADD COLUMN"), body.count("ADD COLUMN IF NOT EXISTS"))
+        self.assertEqual(body.count("CREATE TABLE"), body.count("CREATE TABLE IF NOT EXISTS"))
+        self.assertEqual(body.count("CREATE INDEX"), body.count("CREATE INDEX IF NOT EXISTS"))
+
+    def test_updates_touch_only_the_new_columns(self):
+        body = "\n".join(ln for ln in self.UP.splitlines() if not ln.lstrip().startswith("--"))
+        sets = [s.split("WHERE")[0] for s in body.split("UPDATE dissertations SET")[1:]]
+        self.assertEqual(len(sets), 2)
+        self.assertEqual(sets[0].strip(), "first_seen_at = created_at")
+        self.assertEqual(sets[1].strip(), "sana_ishonchsiz = TRUE")
+
+    def test_unreliable_date_flag_is_limited_to_the_bulk_load(self):
+        self.assertIn("TRIM(sana) = '12.11.2026'", self.UP)
+        self.assertIn("oak_id::text ~ '^1[0-9]{6}$'", self.UP)
+
+    def test_every_insert_column_exists(self):
+        for col in ("ixtisoslik_nomi", "name_key", "reg_key", "first_seen_at"):
+            self.assertIn(col, scraper._INSERT_SQL)
+        for col in ("first_seen_at", "sana_ishonchsiz", "name_key", "reg_key",
+                    "related_id", "relation_kind"):
+            self.assertIn("ADD COLUMN IF NOT EXISTS " + col, self.UP)
+            self.assertIn("DROP COLUMN IF EXISTS " + col, self.DOWN)
+        for table in ("oak_ingest_review", "dissertation_sections"):
+            self.assertIn("CREATE TABLE IF NOT EXISTS " + table, self.UP)
+            self.assertIn("DROP TABLE IF EXISTS " + table, self.DOWN)
+
+    def test_review_reasons_match_the_scraper(self):
+        for reason in ("daraja_zid", "daraja_yoq", "dublikat", "qayta_elon"):
+            self.assertIn("'%s'" % reason, self.UP)
+
+
+class BackfillKeysTests(unittest.TestCase):
+    def test_plan(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import backfill_ingest_keys as bf
+        rows = [(1, "Каримов Анвар", "B2025.2.PhD/Ped10153"), (2, "", ""), (3, "Aliyev Vali", "yo'q")]
+        self.assertEqual(bf.plan(rows), [("karimov anvar", "PhD/Ped10153", 1),
+                                         (None, None, 2), ("aliev vali", None, 3)])
+
+
+if __name__ == "__main__":
+    unittest.main()
