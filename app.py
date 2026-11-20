@@ -197,11 +197,17 @@ def uni_link(name):
     """Render a university name as a clickable link to its profile page.
 
     Used so any occurrence of an institution name across the site (tables, olim
-    profiles, dissertations) navigates to /university/<name>."""
+    profiles, dissertations) navigates to /university/<name>.
+
+    Only names that have a real page are linked (utils/university_links.py);
+    a council line or an unmapped spelling is rendered as plain text."""
     from markupsafe import Markup, escape
+    from utils.university_links import has_page
     n = (name or '').strip()
     if not n:
         return ''
+    if not has_page(n):
+        return escape(n)
     return Markup('<a href="/university/{0}" class="uni-link">{1}</a>').format(
         quote(n, safe=''), escape(n))
 

@@ -210,7 +210,7 @@
       {% if row.Muassasa %}
       <div class="field">
         <div class="field-lbl"> Bajarilgan muassasa</div>
-        <div class="field-val"><a href="/university/{{ row.Muassasa|urlencode }}">{{ row.Muassasa }}</a></div>
+        <div class="field-val">{{ row.Muassasa|uni_link }}</div>
       </div>
       {% endif %}
       {% if row.Ilmiy_kengash %}
