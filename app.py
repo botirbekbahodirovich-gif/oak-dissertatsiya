@@ -168,38 +168,9 @@ def _inject_csrf_token():
     )
 
 
-_FEMALE_NAMES = {
-    'гулнора', 'дилноза', 'малика', 'мадина', 'нигора', 'наргиза', 'зулфия', 'феруза',
-    'шахло', 'барно', 'мунира', 'дилбар', 'нафиса', 'хилола', 'сарвиноз', 'камола',
-    'юлдуз', 'лола', 'севара', 'нодира', 'зиёда', 'мухаббат', 'гавхар', 'дурдона',
-    'матлуба', 'хуршида', 'азиза',
-}
-
-
-def detect_gender(full_name):
-    """Detect gender from Uzbek/Russian name patterns. Returns 'female', 'male', or 'unknown'."""
-    if not full_name or not full_name.strip():
-        return 'unknown'
-    name = full_name.strip().lower()
-    parts = name.split()
-    # Patronymic (otasining ismi) — most reliable
-    for part in parts:
-        if part.endswith(('овна', 'евна', 'ёвна', 'қизи', 'qizi')):
-            return 'female'
-        if part.endswith(('ович', 'евич', 'ёвич', 'ўғли', "o'g'li", 'угли', 'уғли')):
-            return 'male'
-    # Surname endings
-    for part in parts:
-        if part.endswith(('ова', 'ева', 'ёва', 'ская', 'цкая', 'ная', 'яна')):
-            return 'female'
-        if part.endswith(('ов', 'ев', 'ёв', 'ский', 'цкий', 'ной', 'ян')):
-            if len(part) > 3:
-                return 'male'
-    # Common Uzbek female first names
-    for part in parts:
-        if part in _FEMALE_NAMES:
-            return 'female'
-    return 'unknown'
+# Jinsni ismdan taxminlash qoidalari bitta joyda: utils/gender.py (bu yerdagi
+# statistika ham, data.py dagi qidiruv filtri ham shu modulni ishlatadi).
+from utils.gender import detect_gender  # noqa: E402
 
 
 @app.context_processor

@@ -262,13 +262,8 @@ def latin_to_cyrillic(text):
     return result
 
 
-# Name-ending patterns for the (approximate) gender filter on the free-form `olim` field.
-_FEMALE_LIKE = ['%овна', '%евна', '%ёвна', '%қизи', '%qizi',
-                '%ова', '%ева', '%ёва', '%ова %', '%ева %', '%ёва %',
-                '%ская', '%цкая', '%ская %', '%цкая %']
-_MALE_LIKE = ['%ович', '%евич', '%ёвич', "%ўғли", "%o'g'li", '%угли', '%уғли',
-              '%ов', '%ев', '%ёв', '%ов %', '%ев %', '%ёв %',
-              '%ский', '%цкий', '%ский %', '%цкий %']
+# The (approximate) gender filter on the free-form `olim` field: utils/gender.py.
+from utils.gender import gender_sql  # noqa: E402
 
 
 def _build_filter_clause(search, daraja, muassasa, ixtisoslik,
@@ -363,9 +358,10 @@ def _build_filter_clause(search, daraja, muassasa, ixtisoslik,
         params.append(f"%{sana_yil}%")
     gender = (gender or '').strip().lower()
     if gender in ('male', 'female'):
-        pats = _MALE_LIKE if gender == 'male' else _FEMALE_LIKE
-        clauses.append("(" + " OR ".join(["LOWER(TRIM(olim)) LIKE %s"] * len(pats)) + ")")
-        params.extend(pats)
+        # utils/gender.py: /stats dagi detect_gender() bilan bir xil qoidalar.
+        g_clause, g_params = gender_sql(gender, 'olim')
+        clauses.append(g_clause)
+        params.extend(g_params)
     clause = " WHERE " + " AND ".join(clauses) if clauses else ""
     return clause, params
 
