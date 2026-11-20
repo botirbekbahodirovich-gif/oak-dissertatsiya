@@ -344,7 +344,7 @@ _SENTENCE_HEADERS = ("ro_yxat_raqami", "ilmiy_rahbar", "bajarilgan_muassasa",
 _SECTION_RE = re.compile(
     r"(?m)^[ \t]*(?:" + "|".join(
         "(?P<%s>%s)" % (k, p) for k, p in _SECTION_HEADERS) + ")"
-    + "|(?<=\\s)(?:" + "|".join(
+    + "|(?<=[\\s.])(?:" + "|".join(
         "(?P<%s__inline>%s)" % (k, p) for k, p in _SECTION_HEADERS
         if k in _INLINE_HEADERS) + ")"
     + "|(?<=[.;]\\s)(?:" + "|".join(
@@ -884,7 +884,7 @@ _INSERT_SQL = """
 
 # Shu odam + shu ro'yxat raqami bilan avvalroq kiritilgan qator (eng eskisi).
 _RELATED_SQL = """
-    SELECT id, sana FROM dissertations
+    SELECT id, sana, oak_id FROM dissertations
      WHERE name_key = %s AND reg_key = %s AND oak_id::text <> %s
        AND merged_into_id IS NULL
      ORDER BY id LIMIT 1
@@ -935,25 +935,44 @@ def _same_date(a, b):
     return (a or "").strip() == (b or "").strip()
 
 
-def find_related(cur, item):
-    """Shu odam + shu ro'yxat raqamli avvalgi qator: (id, munosabat) yoki (None, None).
+def _announcement_order(sana, oak_id):
+    """E'lonlarni vaqt bo'yicha solishtirish kaliti: (sana, oak_id)."""
+    m = re.match(r"\s*(\d{1,2})\.(\d{1,2})\.(\d{4})", str(sana or ""))
+    date = (int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else (0, 0, 0)
+    digits = re.sub(r"\D", "", str(oak_id or ""))
+    return date, int(digits) if digits else 0
 
+
+def find_related(cur, item):
+    """Shu odam + shu ro'yxat raqamli bazadagi qator.
+
+    (id, munosabat, yangi_keyinroqmi) yoki (None, None, True) qaytaradi.
     munosabat: 'dublikat' — e'lon sanasi ham bir xil; 'qayta_elon' — sana boshqa.
+    yangi_keyinroqmi: yangi e'lon topilgan qatordan keyin chiqqanmi (sana, so'ng
+      oak_id bo'yicha). Ro'yxat yangidan eskiga o'qiladi, shuning uchun uzilishdan
+      keyin eskiroq e'lon bazaga keyinroq tushishi mumkin — belgi doim KEYINGI
+      e'longa qo'yiladi.
     Kalitlardan biri bo'sh bo'lsa qidirilmaydi (raqamning o'zi yetarli emas:
     manbada bitta raqam turli odamlarda uchraydi).
     """
     name_key, number_key = item.get("Ism kaliti"), item.get("Raqam kaliti")
     if not name_key or not number_key:
-        return None, None
+        return None, None, True
     cur.execute(_RELATED_SQL, (name_key, number_key, str(item.get("ID", ""))))
     row = cur.fetchone()
     if not row:
-        return None, None
-    return row[0], ("dublikat" if _same_date(row[1], item.get("Sana")) else "qayta_elon")
+        return None, None, True
+    relation = "dublikat" if _same_date(row[1], item.get("Sana")) else "qayta_elon"
+    new_is_later = (_announcement_order(item.get("Sana"), item.get("ID"))
+                    >= _announcement_order(row[1], row[2] if len(row) > 2 else ""))
+    return row[0], relation, new_is_later
 
 
-def _queue_review(cur, new_id, item, related_id, relation):
-    """Qo'shilgan qatorni navbatga yozadi: daraja ziddiyati va/yoki takror."""
+def _queue_review(cur, new_id, item, related_id, relation, new_is_later=True):
+    """Qo'shilgan qatorni navbatga yozadi: daraja ziddiyati va/yoki takror.
+
+    Takrorda belgi (related_id, relation_kind) va navbat yozuvi keyinroq
+    chiqqan e'longa tegishli; u avvalgisiga ishora qiladi."""
     if item.get("Daraja sabab"):
         cur.execute(_REVIEW_SQL, (new_id, item["Daraja sabab"], None, json.dumps({
             "sarlavha": item.get("Sarlavha", ""),
@@ -962,9 +981,10 @@ def _queue_review(cur, new_id, item, related_id, relation):
             "mavzu_raqami": item.get("Royxat raqami", ""),
         }, ensure_ascii=False)))
     if related_id:
-        cur.execute("UPDATE dissertations SET related_id = %s, relation_kind = %s WHERE id = %s",
-                    (related_id, relation, new_id))
-        cur.execute(_REVIEW_SQL, (new_id, relation, related_id, json.dumps({
+        later_id, earlier_id = (new_id, related_id) if new_is_later else (related_id, new_id)
+        cur.execute("UPDATE dissertations SET related_id = %s, relation_kind = %s "
+                    "WHERE id = %s AND related_id IS NULL", (earlier_id, relation, later_id))
+        cur.execute(_REVIEW_SQL, (later_id, relation, earlier_id, json.dumps({
             "name_key": item.get("Ism kaliti", ""), "reg_key": item.get("Raqam kaliti", ""),
             "sana": item.get("Sana", ""),
         }, ensure_ascii=False)))
@@ -996,9 +1016,9 @@ def db_save_one(conn, item):
             cur.execute(_INSERT_SQL, _item_values(item, institution_id))
             row = cur.fetchone()
             if row:
-                related_id, relation = find_related(cur, item)
+                related_id, relation, new_is_later = find_related(cur, item)
                 item["Munosabat"] = relation
-                _queue_review(cur, row[0], item, related_id, relation)
+                _queue_review(cur, row[0], item, related_id, relation, new_is_later)
         conn.commit()
         return ("added", row[0]) if row else ("skip", None)
     except Exception as e:
@@ -1018,7 +1038,7 @@ def db_would_insert(conn, item):
                         (str(item.get("ID", "")),))
             exists = cur.fetchone() is not None
             if not exists:
-                _, item["Munosabat"] = find_related(cur, item)
+                _, item["Munosabat"], _ = find_related(cur, item)
         conn.rollback()
         return "skip" if exists else "added"
     except Exception as e:

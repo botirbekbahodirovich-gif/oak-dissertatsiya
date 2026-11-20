@@ -291,11 +291,14 @@ class RepeatLinkingTests(unittest.TestCase):
     """Same person + same registration number: kept, linked, queued."""
 
     def _save(self, rec, earlier):
-        """earlier: (id, sana) of the row find_related returns, or None."""
+        """earlier: (id, sana[, oak_id]) of the row find_related returns, or None.
+        oak_id defaults to an old-site id, i.e. an announcement before the new one."""
+        if earlier and len(earlier) == 2:
+            earlier = earlier + ("30000",)
         log = []
         conn = FakeConn(log=log, rules=[
             ("INSERT INTO dissertations", lambda p: [(900,)]),
-            ("SELECT id, sana FROM dissertations", lambda p: [earlier] if earlier else []),
+            ("SELECT id, sana, oak_id FROM dissertations", lambda p: [earlier] if earlier else []),
         ])
         with mock.patch.dict(sys.modules, _fake_modules(lambda: conn)):
             status = scraper.db_save_one(conn, rec)
@@ -339,18 +342,45 @@ class RepeatLinkingTests(unittest.TestCase):
         review = next(s for s in sql if "oak_ingest_review" in s[1])
         self.assertEqual(tuple(review[2])[:3], (900, "qayta_elon", 41))
 
+    def test_flag_goes_to_the_later_announcement(self):
+        # Catch-up run: the list is read newest first, so the row already in
+        # the database (18.11) is LATER than the one being inserted (16.11).
+        rec = self._rec(date="16.11.2026")
+        status, sql = self._save(rec, (41, "18.11.2026", "1000698"))
+        self.assertEqual(status, ("added", 900))
+        self.assertEqual(rec["Munosabat"], "qayta_elon")
+        update = next(s for s in sql if s[1].startswith("UPDATE dissertations SET related_id"))
+        self.assertEqual(tuple(update[2]), (900, "qayta_elon", 41))     # 41 points back to 900
+        self.assertIn("related_id IS NULL", update[1])                  # never overwrites a link
+        review = next(s for s in sql if "oak_ingest_review" in s[1])
+        self.assertEqual(tuple(review[2])[:3], (41, "qayta_elon", 900))
+
+    def test_same_date_orders_by_oak_id(self):
+        rec = self._rec(date="20.11.2026")                              # oak_id 1000500
+        _, sql = self._save(rec, (41, "20.11.2026", "1000972"))         # existing was published later
+        update = next(s for s in sql if s[1].startswith("UPDATE dissertations SET related_id"))
+        self.assertEqual(tuple(update[2]), (900, "dublikat", 41))
+        self.assertEqual(rec["Munosabat"], "dublikat")                  # still no second notification
+
+    def test_announcement_order(self):
+        order = scraper._announcement_order
+        self.assertLess(order("16.11.2026", "1000468"), order("18.11.2026", "1000698"))
+        self.assertLess(order("20.11.2026", "1000500"), order("20.11.2026", "1000972"))
+        self.assertLess(order("26.10.2026", "33775"), order("20.11.2026", "1000974"))
+        self.assertEqual(order("", None), ((0, 0, 0), 0))
+
     def test_number_alone_is_not_enough(self):
         # No name -> no lookup at all (one number is shared by different people).
         rec = self._rec()
         rec["Ism kaliti"] = ""
         _, sql = self._save(rec, (41, "20.11.2026"))
-        self.assertFalse(any("SELECT id, sana" in s[1] for s in sql))
+        self.assertFalse(any("SELECT id, sana, oak_id" in s[1] for s in sql))
         self.assertIsNone(rec["Munosabat"])
 
     def test_lookup_uses_both_keys_and_skips_itself(self):
         rec = self._rec()
         _, sql = self._save(rec, None)
-        lookup = next(s for s in sql if "SELECT id, sana" in s[1])
+        lookup = next(s for s in sql if "SELECT id, sana, oak_id" in s[1])
         self.assertEqual(tuple(lookup[2]), (rec["Ism kaliti"], "PhD/Ped10153", "1000500"))
         self.assertIn("name_key = %s AND reg_key = %s", scraper._RELATED_SQL)
 
@@ -372,8 +402,8 @@ class RepeatLinkingTests(unittest.TestCase):
     def test_dry_run_reports_the_relation_without_writing(self):
         rec = self._rec()
         conn = FakeConn(rules=[("SELECT 1 FROM dissertations WHERE oak_id", lambda p: []),
-                               ("SELECT id, sana FROM dissertations",
-                                lambda p: [(41, "01.01.2026")])])
+                               ("SELECT id, sana, oak_id FROM dissertations",
+                                lambda p: [(41, "01.01.2026", "28000")])])
         self.assertEqual(scraper.db_would_insert(conn, rec), "added")
         self.assertEqual(rec["Munosabat"], "qayta_elon")
         self.assertFalse(any(s.lstrip().startswith(("INSERT", "UPDATE")) for s in conn.sql()))
@@ -409,6 +439,14 @@ class GluedFieldTests(unittest.TestCase):
         self.assertTrue(p["ik_muassasa"].startswith("Наманган давлат университети"))
         self.assertNotIn("оппонент", p["ik_muassasa"])
         self.assertEqual(len(p["opponentlar_list"]), 2)
+
+    def test_inline_heading_glued_without_a_space(self):
+        # 1000894: "…instituti.Dissertatsiya yo‘nalishi: nazariy …"
+        text = ("Yetakchi tashkilot: K.Behzod nomidagi Milliy Rassomlik va dizayn instituti."
+                "Dissertatsiya yo‘nalishi: nazariy va amaliy ahamiyatga molik")
+        p = scraper.parse_announcement(text)
+        self.assertEqual(p["yetakchi_tashkilot"], "K.Behzod nomidagi Milliy Rassomlik va dizayn instituti")
+        self.assertEqual(p["yo_nalish"], "nazariy va amaliy ahamiyatga molik")
 
     def test_header_words_inside_a_sentence_are_not_headers(self):
         # No sentence end before "Илмий раҳбар" -> it stays part of the value.
