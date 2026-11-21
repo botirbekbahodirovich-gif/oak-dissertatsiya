@@ -311,8 +311,8 @@ class FieldParsingTests(unittest.TestCase):
         self.assertEqual(values[10], 7)
         self.assertEqual(values[13:16], tuple(rec["Opponentlar"]))
         self.assertEqual(values[18], "назарий ва амалий аҳамиятга молик")
-        # 028: ixtisoslik_nomi, name_key, reg_key (first_seen_at = NOW() in SQL)
-        self.assertEqual(values[20:], (rec["Ism kaliti"], rec["Raqam kaliti"]))
+        # 028/030: ixtisoslik_nomi, name_key, reg_key, eski_tizim (first_seen_at = NOW() in SQL)
+        self.assertEqual(values[20:], (rec["Ism kaliti"], rec["Raqam kaliti"], False))
 
     def test_insert_returns_id_and_never_overwrites(self):
         sql = " ".join(scraper._INSERT_SQL.split())

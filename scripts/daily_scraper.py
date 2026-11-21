@@ -1,6 +1,12 @@
 """
-OAK.UZ kunlik scraper — ro'yxat sahifasidan ma'lumot oladi.
-Faqat yangi e'lonlarni (last oak_id dan kattalarini) oladi.
+ISHLATILMAYDI (2026-11): eski oak.uz HTML sahifalari uchun scraper.
+
+oak.uz 2026-11-12 dan SPA: /page/8 bo'sh qobiq qaytaradi, bu skript hech
+narsa topa olmaydi; "eng katta oak_id" belgisi ham yangi 1000000+
+raqamlashda ishlamaydi. Yagona ingest yo'li — repo ildizidagi scraper.py
+(JSON API). main() xato bilan to'xtaydi; parser funksiyalari eski testlar
+va skriptlar uchun qoldirilgan va daraja/kengash kodi bo'yicha scraper.py
+bilan bir xil qoidaga amal qiladi (utils/oak_degree.py, utils/council_code.py).
 """
 import os
 import sys
@@ -140,25 +146,14 @@ def extract_science_branch(text):
     return ""
 
 
-def extract_ik_code(text):
-    m = re.search(
-        r"((?:DSc|PhD)\.\d+/\d+\.\d+\.\d+[\.\w/]*\d+)", text
-    )
-    return m.group(1) if m else ""
+from utils.council_code import extract_ik_code  # noqa: E402
+from utils.oak_degree import resolve_degree  # noqa: E402
 
 
 def detect_degree(text):
-    if re.search(
-        r"\bDSc\b|фан доктори\s*\(DSc\)|doktori\s*\(DSc\)",
-        text, re.IGNORECASE
-    ):
-        return "DSc"
-    if re.search(
-        r"\bPhD\b|фалсафа доктори|falsafa doktori",
-        text, re.IGNORECASE
-    ):
-        return "PhD"
-    return ""
+    """Eski nom. Matndan daraja OLINMAYDI (kengash kodi "DSc.03/…" uni
+    buzardi) — faqat sarlavha sifatida berilgan matn tekshiriladi."""
+    return resolve_degree(text, "")[0]
 
 
 def normalize_patronymic(name: str) -> str:
@@ -230,7 +225,8 @@ def parse_announcement(text, title=""):
     result["ixtisoslik_shifrlari"] = ", ".join(sorted(set(codes)))
     result["fan_tarmogi"]          = extract_science_branch(text)
     result["ik_raqami"]            = extract_ik_code(text)
-    result["daraja"]               = detect_degree(text)
+    # Faqat sarlavha + ro'yxat raqami (scraper.py bilan bir xil qoida).
+    result["daraja"]               = resolve_degree(title, result["ro_yxat_raqami"])[0]
     result["olim"]                 = extract_olim_name(title)
 
     opp1, opp2 = split_opponents(result["opponentlar"])
@@ -287,7 +283,17 @@ def parse_list_page(html):
 
 # ── MAIN ─────────────────────────────────────────────────────────────────────
 
+RETIRED_MESSAGE = (
+    "scripts/daily_scraper.py ishlatilmaydi: oak.uz eski HTML sahifalari yopilgan "
+    "(2026-11-12). O'rniga:  python scraper.py [--dry-run]")
+
+
 def main():
+    # Cron'da qolib ketgan bo'lsa jim "0 ta yangi" o'rniga aniq xato bilan to'xtasin.
+    sys.exit(RETIRED_MESSAGE)
+
+
+def _legacy_main():
     conn = get_conn()
     print("DB ga ulandi")
 

@@ -1,7 +1,9 @@
 """utils/gender.py — one rule set for /stats (Python) and the search filter (SQL).
 
-tests/fixtures/gender_sample_200.csv is the 2026-11 audit sample: 100 Cyrillic
-and 100 Latin names drawn from prod (seed 42), with the gender checked by hand.
+tests/fixtures/gender_sample_200.csv holds about 100 Cyrillic and 100 Latin
+names with their gender. They are SYNTHETIC: surname, given name and
+patronymic are recombined from the 2026-11 audit sample (which was checked by
+hand), so the endings are the real ones but no row names a real person.
 
 Run:
     python3 -m unittest tests.test_gender -v
@@ -68,6 +70,21 @@ class DetectGenderTests(unittest.TestCase):
         for name in ("", None, "   ", "Жо Мин Ёунг", "Абдул Жалил Маҳама", "Билир Байрам"):
             self.assertEqual(detect_gender(name), "unknown", name)
 
+    def test_latin_lookalikes_inside_a_cyrillic_name(self):
+        # Typed with Latin a / o / A: unknown before utils/homoglyph.py.
+        self.assertEqual(detect_gender("Aбдулхaқoв Ферузбек Хoлидинoвич"), "male")
+        self.assertEqual(detect_gender("Aитовa Шaхло Комиловнa"), "female")
+        self.assertEqual(detect_gender("Ўрoзoв Бaҳриддин Oмoнoвич"), "male")
+        # A fully Latin name is not touched by the Cyrillic reading.
+        self.assertEqual(gender.normalize("Karimova Mohira"), "karimova mohira")
+        self.assertEqual(gender.normalize("Kарим"), "карим")
+
+    def test_sql_applies_the_same_lookalike_rule(self):
+        clause, _ = gender_sql("female")
+        self.assertIn("translate(", clause)
+        self.assertIn("'aoecpxykmt', 'аоесрхукмт'", clause)
+        self.assertIn("~ '[а-яёўқғҳ]'", clause)
+
     def test_short_words_are_not_surnames(self):
         self.assertEqual(detect_gender("Лев"), "unknown")       # "ев" needs a stem
         self.assertEqual(detect_gender("Ли Ев"), "unknown")
@@ -80,7 +97,11 @@ class AuditSampleTests(unittest.TestCase):
         return [r for r in SAMPLE if r["yozuv"] == script]
 
     def test_sample_shape(self):
-        self.assertEqual((len(self._rows("kirill")), len(self._rows("lotin"))), (100, 100))
+        self.assertGreaterEqual(len(self._rows("kirill")), 95)
+        self.assertGreaterEqual(len(self._rows("lotin")), 95)
+        for script in ("kirill", "lotin"):
+            genders = {r["jins"] for r in self._rows(script)}
+            self.assertEqual(genders, {"female", "male"})
 
     def test_nothing_is_detected_wrongly(self):
         wrong = [(r["olim"], r["jins"], detect_gender(r["olim"])) for r in SAMPLE
@@ -88,8 +109,9 @@ class AuditSampleTests(unittest.TestCase):
         self.assertEqual(wrong, [])
 
     def test_latin_unknown_share_is_below_5_percent(self):
-        unknown = [r["olim"] for r in self._rows("lotin") if detect_gender(r["olim"]) == "unknown"]
-        self.assertLess(len(unknown), 5, unknown)
+        rows = self._rows("lotin")
+        unknown = [r["olim"] for r in rows if detect_gender(r["olim"]) == "unknown"]
+        self.assertLess(len(unknown) / len(rows), 0.05, unknown)
 
     def test_cyrillic_is_fully_detected(self):
         unknown = [r["olim"] for r in self._rows("kirill") if detect_gender(r["olim"]) == "unknown"]
@@ -101,12 +123,13 @@ class GenderSqlTests(unittest.TestCase):
 
     @staticmethod
     def _evaluate(clause, params, name):
-        """Evaluate the generated clause in Python: every "(<text> ~ %s)" is
-        one (apostrophe class, pattern) pair applied to the normalised name."""
+        """Evaluate the generated clause in Python: every "(<text> ~ %s)" takes
+        (apostrophe class, apostrophe class, pattern) — <text> is a CASE with
+        the cleaned column in both branches — applied to the normalised name."""
         text = gender.normalize(name)
-        pairs = list(zip(params[0::2], params[1::2]))
-        results = iter("True" if re.search(pattern, text) else "False" for _, pattern in pairs)
-        expr = re.sub(r"\(TRIM\(regexp_replace\(.*?\) ~ %s\)", lambda m: next(results), clause)
+        patterns = params[2::3]
+        results = iter("True" if re.search(pattern, text) else "False" for pattern in patterns)
+        expr = re.sub(r"\(\(CASE WHEN .*? END\) ~ %s\)", lambda m: next(results), clause)
         expr = expr.replace(" OR ", " or ").replace(" AND ", " and ").replace("NOT ", "not ")
         return eval(expr, {"__builtins__": {}})   # only True/False/and/or/not remain
 
@@ -118,13 +141,14 @@ class GenderSqlTests(unittest.TestCase):
         for g in ("female", "male"):
             clause, params = gender_sql(g)
             self.assertEqual(clause.count("%s"), len(params))
-            self.assertEqual(set(params[0::2]), {"[" + gender.APOSTROPHES + "]"})
-            self.assertTrue(set(params[1::2]) <= set(gender._PATTERNS.values()))
+            self.assertEqual(set(params[0::3]) | set(params[1::3]), {"[" + gender.APOSTROPHES + "]"})
+            self.assertTrue(set(params[2::3]) <= set(gender._PATTERNS.values()))
             self.assertIn("LOWER(COALESCE(olim, ''))", clause)
 
     def test_sql_agrees_with_python_on_the_sample(self):
         extra = ["Каримова Анвар Бахтиёрович", "Karimov Anvar Baxtiyor o‘g‘li", "Юлдуз Турсун",
-                 "Лев", "", "Жо Мин Ёунг", "Каримова Нигора Анвар қизи"]
+                 "Лев", "", "Жо Мин Ёунг", "Каримова Нигора Анвар қизи",
+                 "Aбдулхaқoв Ферузбек Хoлидинoвич", "Aитовa Шaхло Комиловнa"]
         for name in [r["olim"] for r in SAMPLE] + extra:
             expected = detect_gender(name)
             for g in ("female", "male"):

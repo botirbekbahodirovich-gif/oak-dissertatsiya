@@ -76,6 +76,31 @@ class PersonKeyTests(unittest.TestCase):
         # Latin "A" typed as the first letter of a Cyrillic surname.
         self.assertEqual(person_key("Aбдуллаев Рустам"), person_key("Абдуллаев Рустам"))
 
+    def test_lookalike_letters_of_the_other_script(self):
+        from utils.homoglyph import fix_word, is_mixed
+        # а/a о/o е/e с/c р/p х/x у/y к/k м/m т/т — both cases.
+        self.assertEqual(person_key("Бухoрoв Абдураззoқ Қoбилoвич"),
+                         person_key("Бухоров Абдураззоқ Қобилович"))
+        self.assertEqual(person_key("Oстoнoкулoв Aзaмaт"), person_key("Остонокулов Азамат"))
+        self.assertEqual(fix_word("Kаримoв"), "Каримов")
+        self.assertEqual(fix_word("Kаrimov"), "Karimov")          # one Cyrillic а in a Latin word
+        self.assertTrue(is_mixed("Aбдуллаев"))
+        self.assertFalse(is_mixed("Абдуллаев"))
+        self.assertFalse(is_mixed("Abdullayev"))
+
+    def test_n_and_h_are_not_lookalikes(self):
+        from utils.homoglyph import fix_word
+        # Cyrillic н is not Latin h (nor в/b, и/u): those letters are kept.
+        self.assertEqual(fix_word("Каримовh"), "Каримовh")
+        self.assertEqual(fix_word("Hасанов"), "Hасанов")
+        self.assertNotEqual(person_key("Hасанов Али"), person_key("Насанов Али"))
+
+    def test_sh_and_ch_keep_their_h(self):
+        self.assertEqual(person_key("Шавкат Чориев"), "shavkat choriev")
+        self.assertEqual(person_key("Раҳмонов"), person_key("Рахмонов"))
+        self.assertEqual(person_key("Rahmonov"), person_key("Raxmonov"))
+        self.assertEqual(person_key("Шаҳло"), person_key("Shaxlo"))
+
     def test_different_people_keep_different_keys(self):
         self.assertNotEqual(person_key("Каримов Анвар"), person_key("Каримова Анвар"))
         self.assertNotEqual(person_key("Каримов Анвар"), person_key("Анвар Каримов"))
@@ -455,6 +480,265 @@ class GluedFieldTests(unittest.TestCase):
         sections = scraper.split_sections(text)
         self.assertEqual(sections["bajarilgan_muassasa"], "Институт, Илмий раҳбар номидаги бўлим")
         self.assertNotIn("ilmiy_rahbar", sections)
+
+
+class LegacyIngestPathTests(unittest.TestCase):
+    """Every ingest path uses utils/oak_degree.py; the old text-based rule is gone."""
+
+    COUNCIL_TEXT = ("ИК фаолият кўрсатаётган муассаса номи, ИК рақами: Университет, "
+                    "DSc.03/30.12.2019.Ped.34.01\nРасмий оппонентлар: Алиев Вали, фан доктори (DSc)")
+
+    def test_api_ingest_degree_rule(self):
+        import data
+        self.assertEqual(data._extract_daraja(TITLE_PHD, "B2025.1.PhD/Ped8994"), "PhD")
+        self.assertEqual(data._extract_daraja("Эълон", "B2024.3.DSc/Tib1121"), "DSc")
+        self.assertEqual(data._extract_daraja("Эълон", ""), "")
+        src = (ROOT / "data.py").read_text(encoding="utf-8")
+        body = src.split("def oak_ingest():", 1)[1].split("\n@data_bp.route", 1)[0]
+        self.assertIn("_extract_daraja(title, str(item.get('Royxat raqami', '') or ''))", body)
+        # A degree sent by the client is not trusted any more.
+        self.assertNotIn("item.get('Daraja'", body)
+
+    def test_daily_scraper_is_retired_with_a_clear_error(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        with mock.patch.dict(os.environ, {"DATABASE_URL": "postgresql://x/y"}):
+            import daily_scraper
+        with self.assertRaises(SystemExit) as stop:
+            daily_scraper.main()
+        self.assertIn("scraper.py", str(stop.exception))
+        self.assertNotEqual(stop.exception.code, 0)
+
+    def test_daily_scraper_parser_follows_the_shared_rule(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        with mock.patch.dict(os.environ, {"DATABASE_URL": "postgresql://x/y"}):
+            import daily_scraper
+        text = NUMBER + ": B2025.1.PhD/Ped8994\n" + self.COUNCIL_TEXT
+        self.assertEqual(daily_scraper.parse_announcement(text, TITLE_PHD)["daraja"], "PhD")
+        self.assertEqual(daily_scraper.parse_announcement(self.COUNCIL_TEXT, "Эълон")["daraja"], "")
+        self.assertEqual(daily_scraper.detect_degree("Университет, DSc.03/30.12.2019.Ped.34.01"), "")
+
+    def test_no_ingest_path_reads_the_degree_from_the_body(self):
+        for rel in ("scraper.py", "scripts/daily_scraper.py", "data.py"):
+            src = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("detect_degree(own_text)", src, rel)
+            self.assertNotIn("detect_degree(text)\n", src.replace("def detect_degree(text):\n", ""), rel)
+        self.assertNotIn("daily_scraper", (ROOT / "deploy" / "install_cron.sh").read_text(encoding="utf-8"))
+
+
+class CouncilCodeTests(unittest.TestCase):
+    def test_letter_suffix_is_kept(self):
+        from utils.council_code import code_without_suffix, extract_ik_code
+        text = "Toshkent arxitektura-qurilish universiteti huzuridagi DSc.03/2026.09.01.A.01.M raqamli Ilmiy kengash"
+        self.assertEqual(extract_ik_code(text), "DSc.03/2026.09.01.A.01.M")
+        # Latin M and Cyrillic М are the same suffix; with or without a final dot.
+        self.assertEqual(extract_ik_code("…, PhD.03/2026.09.01.I.04.М рақамли Илмий кенгаш"),
+                         "PhD.03/2026.09.01.I.04.M")
+        self.assertEqual(extract_ik_code("…, DSc.03/2026.09.01.А.01.М.\nРасмий оппонентлар"),
+                         "DSc.03/2026.09.01.А.01.M")
+        self.assertEqual(code_without_suffix("DSc.03/2026.09.01.A.01.M"), "DSc.03/2026.09.01.A.01")
+        self.assertEqual(code_without_suffix("DSc.03/2026.09.01.A.01"), "DSc.03/2026.09.01.A.01")
+        self.assertIs(scraper.extract_ik_code, extract_ik_code)
+
+    def test_space_or_stray_dot_inside_the_code(self):
+        from utils.council_code import extract_ik_code
+        # Each of these used to be cut at the date: "DSc.04/30.12.2019".
+        cases = {
+            "…, DSc.04/30.12.2019.Tib 30.02.\nРасмий": "DSc.04/30.12.2019.Tib.30.02",
+            "…, PhD.03/04.06.2020. Ped.113.01 рақамли": "PhD.03/04.06.2020.Ped.113.01",
+            "…, DSc.03/2025.27.12 Fil.03.01\nРасмий": "DSc.03/2025.27.12.Fil.03.01",
+            "…, DSc.02/30.12.2019. K/T.35.01 рақамли": "DSc.02/30.12.2019.K/T.35.01",
+            "…, DSc.04/05.06.2020 Tib102.02.\nРасмий": "DSc.04/05.06.2020.Tib.102.02",
+            "…, PhD.03/2025.27.12.Fil. 35.02.\nРасмий": "PhD.03/2025.27.12.Fil.35.02",
+            "…, DSc.04/07.06.2024 Tib 177.01.\nРасмий": "DSc.04/07.06.2024.Tib.177.01",
+        }
+        for text, code in cases.items():
+            self.assertEqual(extract_ik_code(text), code, text)
+
+    def test_codes_that_were_read_correctly_do_not_change(self):
+        from utils.council_code import extract_ik_code
+        for code in ("DSc.03/30.12.2019.Fil/Ped.27.01", "DSc.07/2025.27.12.Yu.01.03",
+                     "DSc.19/04.07.2023.1.88.01", "DSc.11/30.12.2019.Tar/Yu/I/S/24.01",
+                     "DSc.03/2025.27.12.2020.F.08.02", "PhD.03/30.11.2022.FM/Т.66.04"):
+            self.assertEqual(extract_ik_code("Университет, " + code + " рақамли Илмий кенгаш"), code)
+
+    def test_code_does_not_grow_into_the_next_sentence(self):
+        from utils.council_code import extract_ik_code
+        cases = {
+            "Тошкент молия институти, DSc.03/30.12.2019.I.17.01. Расмий оппонентлар: Жумаев":
+                "DSc.03/30.12.2019.I.17.01",
+            "Университет, DSc.03/30.12.2019.I.17.01.Расмий оппонентлар": "DSc.03/30.12.2019.I.17.01",
+            "Университет, DSc.07/2025.27.12.Yu.01.03.": "DSc.07/2025.27.12.Yu.01.03",
+            "Университет, PhD.03/30.05.2024.Ped.10.07; Алиев": "PhD.03/30.05.2024.Ped.10.07",
+            "Университет, DSc.03/2025.27.12.Fil.09.08. 2. Расмий": "DSc.03/2025.27.12.Fil.09.08",
+            "кенгаш йўқ": "",
+        }
+        for text, code in cases.items():
+            self.assertEqual(extract_ik_code(text), code, text)
+
+    def test_url_pattern_keeps_the_suffix_too(self):
+        from utils import university_links as ul
+        self.assertEqual(ul.split_council_text("Universitet huzuridagi DSc.03/2026.09.01.A.01.M raqamli"),
+                         ("Universitet", "DSc.03/2026.09.01.A.01.M"))
+        self.assertEqual(ul.split_council_text("Тошкент давлат аграр университети, DSc.27.06.2017.Qx.13.01"),
+                         ("Тошкент давлат аграр университети", "DSc.27.06.2017.Qx.13.01"))
+
+    def test_redirect_never_uses_a_cut_code(self):
+        from utils import university_links as ul
+
+        class Cur:
+            def __init__(self, stored): self.stored, self.asked, self._hit = stored, [], False
+            def execute(self, sql, params=None):
+                if "FROM dissertations" in sql:
+                    self.asked.append(params[0]); self._hit = params[0] in self.stored
+                else:
+                    self._hit = False
+            def fetchone(self): return (1,) if self._hit else None
+
+        line = "Universitet huzuridagi PhD.03/2026.09.01.I.04.M raqamli"
+        # Stored with the suffix -> that page.
+        cur = Cur({"PhD.03/2026.09.01.I.04.M"})
+        self.assertEqual(ul.legacy_target(cur, line), "/councils/PhD.03/2026.09.01.I.04.M")
+        # Stored before the fix, without "M" (the same council) -> that page.
+        cur = Cur({"PhD.03/2026.09.01.I.04"})
+        self.assertEqual(ul.legacy_target(cur, line), "/councils/PhD.03/2026.09.01.I.04")
+        # A code cut at the date is a mix of councils: never a redirect target.
+        cur = Cur({"DSc.04/30.12.2019"})
+        self.assertIsNone(ul.legacy_target(cur, "Институт, DSc.04/30.12.2019.Tib 30.02"))
+        self.assertEqual(cur.asked, ["DSc.04/30.12.2019.Tib.30.02"])
+        # Even when the text itself stops at the date.
+        cur = Cur({"DSc.04/30.12.2019"})
+        self.assertIsNone(ul.legacy_target(cur, "Институт, DSc.04/30.12.2019"))
+        self.assertEqual(cur.asked, [])
+
+    def test_complete_code(self):
+        from utils.council_code import is_complete_code
+        for code in ("DSc.03/30.12.2019.Fil/Ped.27.01", "DSc.19/04.07.2023.1.88.01",
+                     "PhD.03/2026.09.01.I.04.M", "DSc.03/2026.09.01.A.01"):
+            self.assertTrue(is_complete_code(code), code)
+        for code in ("DSc.03/30.12.2019", "DSc.03/2025.27.12", "", None):
+            self.assertFalse(is_complete_code(code), code)
+
+
+class OldSystemTests(unittest.TestCase):
+    OLD = "Каримов Анвар Бахтиёровичнинг докторлик диссертацияси ҳимояси ҳақида эълон"
+
+    def test_title_rule(self):
+        from utils.oak_degree import is_old_system
+        self.assertTrue(is_old_system(self.OLD))
+        self.assertTrue(is_old_system(self.OLD, "28.04.2016/В2016.2.Т659"))
+        self.assertFalse(is_old_system(TITLE_DSC))
+        self.assertFalse(is_old_system(TITLE_PHD))
+        self.assertFalse(is_old_system("фан доктори (DSc) докторлик диссертацияси"))
+        self.assertFalse(is_old_system(""))
+
+    def test_modern_title_with_the_same_words_follows_its_number(self):
+        from utils.oak_degree import is_old_system
+        # 2021+: "…докторлик диссертацияси" for a PhD defence; the number decides.
+        self.assertFalse(is_old_system(self.OLD, "B2021.2.PhD/Ped2399"))
+        self.assertEqual(scraper.resolve_degree(self.OLD, "B2021.2.PhD/Ped2399"), ("PhD", None))
+        rec = record(item(self.OLD, {NUMBER: "B2021.2.PhD/Ped2399"}))
+        self.assertEqual((rec["Daraja"], rec["Eski tizim"]), ("PhD", False))
+
+    def test_record_and_insert(self):
+        rec = record(item(self.OLD, {NUMBER: "28.04.2016/В2016.2.Т659"}))
+        self.assertEqual((rec["Daraja"], rec["Eski tizim"]), ("DSc", True))
+        self.assertIs(scraper._item_values(rec)[-1], True)
+        self.assertIs(scraper._item_values(record(item(TITLE_DSC, {})))[-1], False)
+        self.assertIn("eski_tizim", scraper._INSERT_SQL)
+
+    def test_migration_adds_only_the_column(self):
+        up = (ROOT / "migrations" / "030_dissertations_eski_tizim.sql").read_text(encoding="utf-8")
+        body = "\n".join(ln for ln in up.splitlines() if not ln.lstrip().startswith("--"))
+        self.assertIn("ADD COLUMN IF NOT EXISTS eski_tizim BOOLEAN NOT NULL DEFAULT FALSE", body)
+        self.assertNotIn("UPDATE", body)
+        down = (ROOT / "migrations" / "rollback" / "030_dissertations_eski_tizim.down.sql").read_text(encoding="utf-8")
+        self.assertIn("DROP COLUMN IF EXISTS eski_tizim", down)
+
+    def test_id_list_and_backfill_script(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import backfill_eski_tizim as bf
+        ids = bf.load_ids()
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(all(i.isdigit() and int(i) < 1000000 for i in ids))
+        self.assertGreater(len(ids), 250)
+        src = (ROOT / "scripts" / "backfill_eski_tizim.py").read_text(encoding="utf-8")
+        self.assertIn("SET eski_tizim = TRUE", src)
+        self.assertNotIn("SET daraja", src)
+
+    def test_stats_show_them_apart(self):
+        src = (ROOT / "analytics.py").read_text(encoding="utf-8")
+        self.assertIn('payload["dsc_eski_tizim"] = _old_system_count(conn)', src)
+
+
+class LatinOpponentTests(unittest.TestCase):
+    """Latin announcements (oak.uz new site) split like the Cyrillic ones."""
+
+    def test_semicolon_list(self):
+        opps = scraper.split_opponents(
+            "Jabborov Xazrat Xuseynovich, psixologiya fanlari doktori (DSc), professor; "
+            "Safayev Nuriddin Salihovich, psixologiya fanlari doktori, professor; "
+            "Shermatov Fayzullo Toshtillayevich, psixologiya fanlari doktori (DSc), dotsent")
+        self.assertEqual(len(opps), 3)
+        self.assertTrue(opps[2].startswith("Shermatov Fayzullo Toshtillayevich"))
+
+    def test_comma_separated_name_first(self):
+        opps = scraper.split_opponents(
+            "Saidxonov Mamurjon Muhammedovich, filologiya fanlari doktori, professor, "
+            "Qodirova Nargiza Muxtorovna, filologiya fanlari falsafa doktori, dotsent")
+        self.assertEqual(opps, ["Saidxonov Mamurjon Muhammedovich, filologiya fanlari doktori, professor",
+                                "Qodirova Nargiza Muxtorovna, filologiya fanlari falsafa doktori, dotsent"])
+
+    def test_no_separator_between_people(self):
+        opps = scraper.split_opponents(
+            "Ermetov Avaz Abdullaevich, tarix fanlari doktori, professor "
+            "Xasanov Baxtiyor Vaxapovich tarix fanlari doktori, professor")
+        self.assertEqual(len(opps), 2)
+        self.assertTrue(opps[1].startswith("Xasanov Baxtiyor Vaxapovich"))
+
+    def test_degree_first(self):
+        opps = scraper.split_opponents(
+            "texnika fanlari doktori, professor Karimov Anvar Baxtiyorovich, "
+            "texnika fanlari doktori, dotsent Aliyev Vali G‘aniyevich")
+        self.assertEqual(len(opps), 2)
+        self.assertTrue(opps[0].endswith("Karimov Anvar Baxtiyorovich"))
+        self.assertTrue(opps[1].endswith("Aliyev Vali G‘aniyevich"))
+
+    def test_son_daughter_forms_with_any_apostrophe(self):
+        for a in ("‘", "ʻ", "'", "’", "`", ""):
+            raw = ("Muxtorov Alisher Abdug%saffor o%sg%sli, biologiya fanlari nomzodi, dotsent, "
+                   "Omonova Nilufar Rahmon qizi, biologiya fanlari doktori" % (a, a, a))
+            opps = scraper.split_opponents(raw)
+            self.assertEqual(len(opps), 2, raw)
+            self.assertTrue(opps[1].startswith("Omonova Nilufar Rahmon qizi"))
+
+    def test_numbered_list(self):
+        opps = scraper.split_opponents(
+            "1. Karimov Anvar Baxtiyorovich, texnika fanlari doktori, professor "
+            "2. Aliyev Vali G‘aniyevich, texnika fanlari doktori, dotsent "
+            "3. Valiyev Ali Karimovich, texnika fanlari nomzodi")
+        self.assertEqual(len(opps), 3)
+        self.assertTrue(opps[0].startswith("Karimov Anvar"))
+        self.assertTrue(opps[2].startswith("Valiyev Ali"))
+        cyr = scraper.split_opponents("1) Алиев Вали Ганиевич, фан доктори\n2) Валиев Али Ганиевич, фан доктори")
+        self.assertEqual(len(cyr), 2)
+        self.assertTrue(cyr[1].startswith("Валиев Али"))
+
+    def test_a_single_number_is_not_a_list(self):
+        raw = "Karimov Anvar Baxtiyorovich, 1. darajali mutaxassis, texnika fanlari doktori"
+        self.assertEqual(len(scraper.split_opponents(raw)), 1)
+
+    def test_initials_only_stay_whole(self):
+        raw = ("arxitektura fanlari doktori, professor Uralov Adham Sindarovich, "
+               "arxitektura fanlari doktori,dotsent Adilov Z.R")
+        self.assertTrue(scraper.opponents_unreliable(raw))
+        self.assertEqual(scraper.split_opponents(raw), [scraper._clean(raw)])
+        self.assertTrue(scraper.opponents_unreliable("Z.R. Adilov, texnika fanlari doktori"))
+        self.assertFalse(scraper.opponents_unreliable(
+            "Jabborov Xazrat Xuseynovich, psixologiya fanlari doktori (DSc), professor"))
+
+    def test_one_person(self):
+        raw = "Qodiraliyev Akbarjon, texnika fanlari bo‘yicha falsafa doktori"
+        self.assertEqual(scraper.split_opponents(raw), [raw])
 
 
 class MigrationTests(unittest.TestCase):

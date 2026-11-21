@@ -9,6 +9,9 @@ and `mavzu_raqami` are read, never changed.
 
   python scripts/backfill_ingest_keys.py            # dry-run: counts only
   python scripts/backfill_ingest_keys.py --yes      # write, 1000 rows per commit
+  python scripts/backfill_ingest_keys.py --recompute [--yes]
+        every row: rewrite the keys that differ from the current rule
+        (after utils/person_key.py or utils/reg_number.py changes)
 """
 import argparse
 import os
@@ -28,10 +31,40 @@ def plan(rows):
             for row_id, olim, number in rows]
 
 
+def recompute(write):
+    from data import get_connection
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, olim, mavzu_raqami, name_key, reg_key FROM dissertations ORDER BY id")
+            rows = cur.fetchall()
+        changed = [(n, r, row_id) for (n, r, row_id), old in
+                   zip(plan([row[:3] for row in rows]), rows)
+                   if (n, r) != (old[3], old[4])]
+        print(f"qatorlar: {len(rows)} | kaliti o'zgaradi: {len(changed)}")
+        if not write:
+            conn.rollback()
+            print("DRY-RUN: hech narsa yozilmadi (--yes bilan yoziladi).")
+            return 0
+        for start in range(0, len(changed), BATCH):
+            with conn.cursor() as cur:
+                cur.executemany("UPDATE dissertations SET name_key = %s, reg_key = %s WHERE id = %s",
+                                changed[start:start + BATCH])
+            conn.commit()
+        print(f"yozildi: {len(changed)} qator")
+        return 0
+    finally:
+        conn.close()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--yes", action="store_true", help="write (default is a dry run)")
+    parser.add_argument("--recompute", action="store_true",
+                        help="check every row and rewrite keys that differ from the current rule")
     args = parser.parse_args(argv)
+    if args.recompute:
+        return recompute(args.yes)
 
     from data import get_connection
     conn = get_connection()

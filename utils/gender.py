@@ -19,6 +19,8 @@ The result is a heuristic: names with none of the markers are 'unknown'.
 """
 import re
 
+from utils.homoglyph import CYRILLIC_LOWER, LATIN_LOWER
+
 # Removed before matching (Python and SQL): ' ’ ‘ ʻ ʼ ` ´
 APOSTROPHES = "'’‘ʻʼ`´"
 
@@ -61,9 +63,21 @@ _SPACE_RE = re.compile(r"\s+")
 #   male:    not f1 and (m1 or (not f2 and m2))
 
 
+_HAS_CYRILLIC = "[а-яёўқғҳ]"
+_HAS_CYRILLIC_RE = re.compile(_HAS_CYRILLIC)
+_LAT2CYR_LOWER = str.maketrans(LATIN_LOWER, CYRILLIC_LOWER)
+
+
 def normalize(name):
-    """Lower-case, apostrophes removed, single spaces — the text the patterns see."""
-    return _SPACE_RE.sub(" ", _APOS_RE.sub("", (name or "").lower())).strip()
+    """Lower-case, apostrophes removed, single spaces — the text the patterns see.
+
+    A name that has any Cyrillic letter is read as Cyrillic: Latin look-alikes
+    typed into it ("Aбдуллаев", "Хoлидинoвич") become the Cyrillic letters
+    (utils/homoglyph.py). The same rule is applied in SQL by gender_sql()."""
+    text = _SPACE_RE.sub(" ", _APOS_RE.sub("", (name or "").lower())).strip()
+    if _HAS_CYRILLIC_RE.search(text):
+        text = text.translate(_LAT2CYR_LOWER)
+    return text
 
 
 def detect_gender(full_name):
@@ -91,12 +105,16 @@ def gender_sql(gender, column="olim"):
     text = ("regexp_replace(regexp_replace(LOWER(COALESCE(%s, '')), %%s, '', 'g'), "
             "'\\s+', ' ', 'g')" % column)
     text = "TRIM(" + text + ")"
+    # Same as normalize(): a name with a Cyrillic letter has its Latin look-alikes
+    # replaced (literals below are fixed module constants, not user input).
+    text = ("(CASE WHEN LOWER(COALESCE(%s, '')) ~ '%s' THEN translate(%s, '%s', '%s') ELSE %s END)"
+            % (column, _HAS_CYRILLIC, text, LATIN_LOWER, CYRILLIC_LOWER, text))
     apos = "[" + APOSTROPHES + "]"
 
     params = []
 
     def m(key):
-        params.extend([apos, _PATTERNS[key]])
+        params.extend([apos, apos, _PATTERNS[key]])     # `text` appears twice in the CASE
         return "(" + text + " ~ %s)"
 
     if gender == "female":

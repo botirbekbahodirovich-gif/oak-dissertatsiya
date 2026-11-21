@@ -25,6 +25,8 @@ import time
 import os
 from datetime import datetime
 
+from utils.council_code import extract_ik_code
+from utils.oak_degree import degree_from_title, is_old_system, resolve_degree
 from utils.person_key import person_key
 from utils.reg_number import reg_degree, reg_key
 
@@ -259,52 +261,12 @@ def extract_science_branch(text):
     return ""
 
 
-def extract_ik_code(text):
-    m = re.search(r"((?:DSc|PhD)\.\d+/\d+\.\d+\.\d+[\.\w/]*\d+)", text)
-    return m.group(1) if m else ""
-
-
 def detect_degree(text):
     if re.search(r"\bDSc\b|фан доктори\s*\(DSc\)|doktori\s*\(DSc\)", text, re.IGNORECASE):
         return "DSc"
     if re.search(r"\bPhD\b|фалсафа доктори|falsafa doktori", text, re.IGNORECASE):
         return "PhD"
     return ""
-
-
-def degree_from_title(title):
-    """Sarlavhadagi daraja: "…нинг фалсафа доктори (PhD) диссертацияси".
-
-    Ishonchli manba — e'lon matnida opponent/rahbarlarning "(DSc)" lari va
-    "DSc.03/…" kengash kodi ham bor, ular dissertatsiya darajasi emas.
-    """
-    t = title or ""
-    if re.search(r"фалсафа доктори|falsafa doktori|\bPhD\b", t, re.IGNORECASE):
-        return "PhD"
-    # "Педагогика фанлари доктори (DSc)", "(DSс)" — oxirgi harf kirill "с".
-    # "…нинг докторлик диссертацияси" — 2017 gacha bo'lgan tizimdagi fan
-    # doktori (raqamida daraja yo'q: "В2016.2.Т659").
-    if re.search(r"фан(?:лари)? доктори|fan(?:lari)? doktori|\bDS[cс]\b"
-                 r"|докторлик диссертацияси|doktorlik dissertatsiyasi", t, re.IGNORECASE):
-        return "DSc"
-    return ""
-
-
-def resolve_degree(title, reg_number):
-    """Daraja faqat ikki manbadan: e'lon sarlavhasi va ro'yxat raqami.
-
-    (daraja, sabab) qaytaradi. sabab — ko'rib chiqish navbati uchun:
-      None          ikkalasi mos yoki bittasi bor
-      'daraja_zid'  sarlavha va raqam har xil (sarlavhadagi yoziladi)
-      'daraja_yoq'  hech birida yo'q (bo'sh yoziladi)
-    """
-    from_title = degree_from_title(title)
-    from_number = reg_degree(reg_number)
-    if from_title and from_number and from_title != from_number:
-        return from_title, "daraja_zid"
-    if from_title or from_number:
-        return from_title or from_number, None
-    return "", "daraja_yoq"
 
 
 # ----------------- BO'LIMLARGA AJRATISH -----------------
@@ -442,19 +404,31 @@ def clean_mavzu(section):
 
 # To'liq ism: "Фамилия Исм Отасининг" (…вич/…вна/… ўғли/… қизи) yoki
 # teskari tartib "Исм Отасининг Фамилия" ("Жуманиёз Султонович Раматов").
-_CAP = r"[А-ЯЁЎҚҒҲA-Z][\w'ʻ’-]"
+# Lotin e'lonlarda ham shu qolip: "Familiya Ism Otasining" (…vich/…vna/
+# … o‘g‘li/… qizi — apostrofning har qanday belgisi bilan yoki usiz).
+_AP = "'ʻʼ‘’`"
+_CAP = r"[А-ЯЁЎҚҒҲA-Z][\w" + _AP + r"-]"
+_PATRONYMIC = r"(?:вич|вна|vich|vna)"
+_SON_DAUGHTER = (r"(?:ўғли|қизи|угли|углу|кизи"
+                 r"|o[" + _AP + r"]?g[" + _AP + r"]?li|ug[" + _AP + r"]?li|qizi|kizi)")
 _FULL_NAME_RE = re.compile(
     r"(?<![\w-])(?:"
     + _CAP + r"+\s+" + _CAP + r"+\s+" + _CAP
-    + r"*(?:вич|вна|\s+ўғли|\s+қизи|\s+угли|\s+углу|\s+кизи)"
-    + r"|" + _CAP + r"+\s+" + _CAP + r"*(?:вич|вна)\s+" + _CAP + r"+"
+    + r"*(?:" + _PATRONYMIC + r"|\s+" + _SON_DAUGHTER + r")"
+    + r"|" + _CAP + r"+\s+" + _CAP + r"*" + _PATRONYMIC + r"\s+" + _CAP + r"+"
     + r")(?![\w-])")
 
 
 # Ishonchsiz matn: erkin gap ("… тавсия этилади") yoki faqat bosh harfli ismlar
 # ("Ж.Р. Раимбаев (…) ҳамда …") — bo'lsak noto'g'ri odamlar chiqadi.
 _UNRELIABLE_OPP_RE = re.compile(
-    r"(?i:тавсия\s+этил)|(?<![\w.])[А-ЯЁЎҚҒҲ]\.\s?[А-ЯЁЎҚҒҲ]\.\s?[А-ЯЁЎҚҒҲ][а-яёўқғҳ]+")
+    r"(?i:тавсия\s+этил|tavsiya\s+etil)"
+    r"|(?<![\w.])[А-ЯЁЎҚҒҲ]\.\s?[А-ЯЁЎҚҒҲ]\.\s?[А-ЯЁЎҚҒҲ][а-яёўқғҳ]+"
+    # Lotin: "Z.R. Adilov" va "Adilov Z.R" — to'liq ism yo'q.
+    r"|(?<![\w.])[A-Z]\.\s?[A-Z]\.\s?[A-Z][a-z]+"
+    r"|(?<![\w.])[A-Z][a-z" + _AP + r"]+\s[A-Z]\.\s?[A-Z](?![a-z])")
+# Raqamli ro'yxat: "1. A A A, …  2. B B B, …" (qator boshida yoki bo'shliqdan keyin).
+_NUMBERED_RE = re.compile(r"(?:^|(?<=\s))[1-9]\s?[.)]\s+(?=[^\d\s])")
 
 
 def opponents_unreliable(section):
@@ -473,7 +447,11 @@ def split_opponents(section, limit=3):
         return []
     if opponents_unreliable(raw):
         return [_clean(raw)]   # bo'linmaydi: to'liq matn opponent_1 ga
-    parts = [p for p in re.split(r";", raw) if _clean(p)]
+    numbered = [p for p in _NUMBERED_RE.split(raw) if _clean(p)]
+    if len(_NUMBERED_RE.findall(raw)) >= 2 and len(numbered) >= 2:
+        parts = [p for chunk in numbered for p in re.split(r";", chunk) if _clean(p)]
+    else:
+        parts = [p for p in re.split(r";", raw) if _clean(p)]
     if len(parts) == 1:
         lines = [ln for ln in raw.split("\n") if _clean(ln)]
         if len(lines) > 1:
@@ -501,7 +479,7 @@ def _split_by_names(part):
         cuts = [m.start() for m in names if m.start() > 0]
     bounds = [0] + cuts + [len(text)]
     pieces = [text[a:b] for a, b in zip(bounds, bounds[1:])]
-    return [re.sub(r"^[\s,.;]*(?:ва|ҳамда)?\s+", "", piece) for piece in pieces]
+    return [re.sub(r"^[\s,.;]*(?:(?:ва|ҳамда|va|hamda)\s+)?", "", piece) for piece in pieces]
 
 
 def parse_announcement(text):
@@ -872,11 +850,11 @@ _INSERT_SQL = """
         mavzu_raqami, ilmiy_rahbar, muassasa, institution_id, ilmiy_kengash,
         ilmiy_kengash_raqami, opponent_1, opponent_2, opponent_3,
         yetakchi_tashkilot, link, yonalish,
-        ixtisoslik_nomi, name_key, reg_key, first_seen_at
+        ixtisoslik_nomi, name_key, reg_key, eski_tizim, first_seen_at
     ) VALUES (
         %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
         %s, %s,
-        %s, %s, %s, NOW()
+        %s, %s, %s, %s, NOW()
     )
     ON CONFLICT (oak_id) DO NOTHING
     RETURNING id
@@ -928,6 +906,7 @@ def _item_values(item, institution_id=None):
         item.get("Ixtisoslik nomi", "") or None,   # ixtisoslik_nomi ("shifr – nom" dan)
         item.get("Ism kaliti", "") or None,     # name_key
         item.get("Raqam kaliti", "") or None,   # reg_key
+        bool(item.get("Eski tizim")),           # eski_tizim
     )
 
 
@@ -1143,6 +1122,8 @@ def _build_record(item, parsed):
         "Daraja sabab": daraja_sabab,                    # None / daraja_zid / daraja_yoq
         "Daraja sarlavhada": degree_from_title(title),
         "Daraja raqamda": reg_degree(parsed["ro_yxat_raqami"]),
+        # 2017 gacha bo'lgan bir bosqichli doktorlik ("докторлик диссертацияси").
+        "Eski tizim": is_old_system(title, parsed["ro_yxat_raqami"]),
         "Ixtisoslik nomi": parsed.get("ixtisoslik_nomi", ""),
         "Ism kaliti": person_key(olim),
         "Raqam kaliti": reg_key(parsed["ro_yxat_raqami"]),

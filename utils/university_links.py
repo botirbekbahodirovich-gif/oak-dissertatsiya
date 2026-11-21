@@ -19,15 +19,10 @@ import re
 from urllib.parse import quote
 
 from extensions import cache
+from utils.council_code import code_without_suffix, find_council_code, is_complete_code
 
 _CACHE_KEY = "university_known_names_v1"
 _CACHE_TTL = 600
-
-# "DSc.07/2025.27.12.Yu.01.03", "PhD.03/30.05.2024.Ped.10.07" and the older
-# "DSc.27.06.2017.Qx.13.01" (no "NN/" part).
-COUNCIL_CODE_RE = re.compile(
-    r"(?:DSc|PhD)\.[0-9/.]+\.?[A-Za-zА-Яа-яЎўҚқҒғҲҳ]{1,6}\.[0-9]+\.[0-9]+")
-
 
 _TAIL_WORDS_RE = re.compile(r"\s*(?:рақамли|raqamli|ҳузуридаги|хузуридаги|huzuridagi)$", re.I)
 
@@ -123,9 +118,9 @@ def split_council_text(term):
     cut at a comma: "A университети, B институти" names two institutions
     and must not be read as the first one."""
     text = " ".join((term or "").split())
-    m = COUNCIL_CODE_RE.search(text)
-    code = m.group(0) if m else ""
-    name = text[:m.start()] if m else text
+    found = find_council_code(text, loose=True)
+    code = found[2] if found else ""
+    name = text[:found[0]] if found else text
     for _ in range(2):          # "… ҳузуридаги. рақамли"
         name = _TAIL_WORDS_RE.sub("", name.strip(" ,;.–—-")).strip(" ,;.–—-")
     return name, code
@@ -140,11 +135,16 @@ def legacy_target(cur, term):
          -> /university/<canonical>
     """
     name, code = split_council_text(term)
-    if code:
+    # A code with the "M" suffix may still be stored without it (rows ingested
+    # before the suffix was kept) — the same council. A code is never looked
+    # up by a shorter prefix: that would land on a page that mixes councils.
+    for candidate in dict.fromkeys((code, code_without_suffix(code))):
+        if not candidate or not is_complete_code(candidate):
+            continue
         cur.execute("SELECT 1 FROM dissertations "
-                    "WHERE TRIM(COALESCE(ilmiy_kengash_raqami, '')) = %s LIMIT 1", (code,))
+                    "WHERE TRIM(COALESCE(ilmiy_kengash_raqami, '')) = %s LIMIT 1", (candidate,))
         if cur.fetchone():
-            return "/councils/" + quote(code, safe="/")
+            return "/councils/" + quote(candidate, safe="/")
     if name and name != (term or "").strip():
         cur.execute("SELECT COALESCE(canonical_name, cyrillic_name) FROM institution_map "
                     "WHERE (cyrillic_name = %s OR canonical_name = %s) AND is_active = TRUE "

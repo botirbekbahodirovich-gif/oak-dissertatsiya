@@ -1762,17 +1762,12 @@ def _extract_olim(title: str) -> str:
     return t[:80].strip()
 
 
-def _extract_daraja(title: str, mavzu: str) -> str:
-    text = (title or '') + ' ' + (mavzu or '')
-    if any(x in text for x in ['фалсафа доктори', 'falsafa doktori', '(PhD)', 'PhD/']):
-        return 'PhD'
-    if any(x in text for x in ['фан доктори', 'fan doktori', '(DSc)', 'DSc/']):
-        return 'DSc'
-    if 'PhD' in text:
-        return 'PhD'
-    if 'DSc' in text:
-        return 'DSc'
-    return ''
+def _extract_daraja(title: str, reg_number: str) -> str:
+    """Daraja faqat sarlavha va ro'yxat raqamidan (utils/oak_degree.py) —
+    scraper.py bilan bir xil qoida. E'lon matni va mijoz yuborgan "Daraja"
+    ishlatilmaydi: ularda kengash kodi ("DSc.03/…") darajani buzgan."""
+    from utils.oak_degree import resolve_degree
+    return resolve_degree(title, reg_number)[0]
 
 
 def _extract_mavzu(mavzu_full: str) -> str:
@@ -1847,7 +1842,7 @@ def oak_ingest():
                 # Extract & clean fields
                 olim     = str(item.get('Olim', '') or '').strip() or _extract_olim(title)
                 mavzu    = _extract_mavzu(mavzu_full)
-                daraja   = _extract_daraja(title, mavzu_full) or str(item.get('Daraja', '') or '').strip()
+                daraja   = _extract_daraja(title, str(item.get('Royxat raqami', '') or ''))
                 ixtisoslik = _extract_ixtisoslik(
                     str(item.get('Ixtisoslik shifrlari', '') or ''),
                     mavzu_full
