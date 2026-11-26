@@ -620,6 +620,7 @@ def main(dry_run=False):
     new_items = []
     new_ids = []
     silent_ids = []      # aynan dublikatlar: notified_at belgilanadi, xabar ketmaydi
+    sections_saved = 0
     skipped_total = 0
     error_total = 0
 
@@ -704,7 +705,8 @@ def main(dry_run=False):
                             (silent_ids if record.get("Munosabat") == "dublikat"
                              else new_ids).append(new_id)
                             time.sleep(DELAY)
-                            save_sections(conn, new_id, item["id"], item["link"])
+                            if save_sections(conn, new_id, item["id"], item["link"]):
+                                sections_saved += 1
 
                 if status == "added":
                     new_items.append(record)
@@ -767,6 +769,7 @@ def main(dry_run=False):
           + str(skipped_total) + " ta mavjud (skip), "
           + str(error_total) + " ta xato."
           + ("" if conn is not None else " (DB ulanmagan — hech narsa yozilmadi)"))
+    print(run_summary(new_items, sections_saved, dry_run))
 
     # Bildirishnomalar — faqat shu ishga tushishda qo'shilgan qatorlar uchun.
     enabled = notify_enabled()
@@ -789,6 +792,27 @@ def main(dry_run=False):
 
 LAST_RUN_ERRORS = []
 LAST_RUN_STATS = {}
+
+
+def run_summary(new_items, sections_saved=0, dry_run=False):
+    """Bir qatorli hisobot — quruq rejimda ham, haqiqiy yurgizishda ham bir xil
+    sonlar (deploy tekshiruvi shu qatorni solishtiradi). Quruq rejimda batafsil
+    endpoint so'ralmaydi, shuning uchun "sections" sanalmaydi."""
+    def n(test):
+        return sum(1 for r in new_items if test(r))
+    parts = [
+        "yangi=%d" % len(new_items),
+        "dublikat=%d" % n(lambda r: r.get("Munosabat") == "dublikat"),
+        "qayta_elon=%d" % n(lambda r: r.get("Munosabat") == "qayta_elon"),
+        "daraja_zid=%d" % n(lambda r: r.get("Daraja sabab") == "daraja_zid"),
+        "daraja_yoq=%d" % n(lambda r: r.get("Daraja sabab") == "daraja_yoq"),
+        "navbatga=%d" % n(lambda r: r.get("Munosabat") or r.get("Daraja sabab")),
+        "ixtisoslik_nomli=%d" % n(lambda r: r.get("Ixtisoslik nomi")),
+        "PhD=%d" % n(lambda r: r.get("Daraja") == "PhD"),
+        "DSc=%d" % n(lambda r: r.get("Daraja") == "DSc"),
+        "sections=" + ("quruq rejimda so'ralmaydi" if dry_run else str(sections_saved)),
+    ]
+    return "HISOBOT: " + " ".join(parts)
 
 
 def notify_enabled():
@@ -835,8 +859,8 @@ def _notify_record(record):
 
 
 def _print_record(record):
-    for k in ("Olim", "Daraja", "Mavzu", "Ixtisoslik shifrlari", "Ilmiy rahbar",
-              "Bajarilgan muassasa", "Yetakchi tashkilot", "Yonalish"):
+    for k in ("Olim", "Daraja", "Mavzu", "Ixtisoslik shifrlari", "Ixtisoslik nomi",
+              "Ilmiy rahbar", "Bajarilgan muassasa", "Yetakchi tashkilot", "Yonalish"):
         print("      " + k + ": " + str(record.get(k, ""))[:160])
     for n, opp in enumerate(record.get("Opponentlar") or [], 1):
         print("      Opponent " + str(n) + ": " + opp[:160])

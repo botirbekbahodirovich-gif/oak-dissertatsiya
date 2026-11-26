@@ -741,6 +741,72 @@ class LatinOpponentTests(unittest.TestCase):
         self.assertEqual(scraper.split_opponents(raw), [raw])
 
 
+class RunSummaryTests(unittest.TestCase):
+    ITEMS = [
+        {"Daraja": "PhD", "Ixtisoslik nomi": "Nom"},
+        {"Daraja": "DSc", "Ixtisoslik nomi": "", "Munosabat": "dublikat"},
+        {"Daraja": "PhD", "Ixtisoslik nomi": "Nom", "Munosabat": "qayta_elon", "Daraja sabab": "daraja_zid"},
+        {"Daraja": "", "Ixtisoslik nomi": "Nom", "Daraja sabab": "daraja_yoq"},
+    ]
+
+    def test_counts(self):
+        line = scraper.run_summary(self.ITEMS, sections_saved=3)
+        self.assertEqual(line, "HISOBOT: yangi=4 dublikat=1 qayta_elon=1 daraja_zid=1 daraja_yoq=1 "
+                               "navbatga=3 ixtisoslik_nomli=3 PhD=2 DSc=1 sections=3")
+
+    def test_dry_run_does_not_claim_sections(self):
+        line = scraper.run_summary(self.ITEMS, dry_run=True)
+        self.assertTrue(line.endswith("sections=quruq rejimda so'ralmaydi"))
+        self.assertEqual(scraper.run_summary([]).split()[1], "yangi=0")
+
+
+class ReviewQueuePageTests(unittest.TestCase):
+    """The queue is visible to admins at /admin/data-quality/oak-ingest."""
+
+    @classmethod
+    def setUpClass(cls):
+        import app as app_module
+        cls.app = app_module.app
+
+    def test_route_is_admin_only(self):
+        src = (ROOT / "blueprints" / "data_quality.py").read_text(encoding="utf-8")
+        block = src.split('@data_quality_bp.route("/admin/data-quality/oak-ingest")', 1)[1][:120]
+        self.assertIn("@login_required", block)
+        self.assertIn("@admin_required", block)
+        response = self.app.test_client().get("/admin/data-quality/oak-ingest")
+        self.assertIn(response.status_code, (302, 401, 403))       # guest never sees it
+
+    def test_page_is_read_only_and_lists_every_reason(self):
+        src = (ROOT / "blueprints" / "data_quality.py").read_text(encoding="utf-8")
+        body = src.split("def oak_ingest_queue():", 1)[1].split("def _duplicate_filters_from_request", 1)[0]
+        for word in ("INSERT", "UPDATE ", "DELETE"):
+            self.assertNotIn(word, body)
+        from blueprints.data_quality import OAK_REVIEW_REASONS
+        self.assertEqual(set(OAK_REVIEW_REASONS), {"daraja_zid", "daraja_yoq", "dublikat", "qayta_elon"})
+
+    def test_template_renders(self):
+        from flask import render_template
+        from blueprints.data_quality import OAK_REVIEW_REASONS
+        row = {"reason": "daraja_zid", "dissertation_id": 7, "oak_id": "1000492", "sana": "16.11.2026",
+               "olim": "Safarova Maxliyo", "daraja": "PhD", "related_id": None, "related_oak_id": None,
+               "related_sana": None, "created_at": "2026-11-20 20:50",
+               "details": {"sarlavhadagi_daraja": "PhD", "raqamdagi_daraja": "DSc",
+                           "mavzu_raqami": "B2025.2.DSc/Ped1144", "sarlavha": "<b>x</b>"}}
+        with self.app.test_request_context("/admin/data-quality/oak-ingest"):
+            html = render_template("admin_oak_ingest_review.html", table_ready=True, rows=[row],
+                                   counts={"daraja_zid": 1}, total=1, reason="", status="pending",
+                                   reason_labels=OAK_REVIEW_REASONS)
+            empty = render_template("admin_oak_ingest_review.html", table_ready=False, rows=[],
+                                    counts={}, total=0, reason="", status="pending",
+                                    reason_labels=OAK_REVIEW_REASONS)
+        self.assertIn('href="/dissertation/7"', html)
+        self.assertIn("B2025.2.DSc/Ped1144", html)
+        self.assertIn("Daraja zid (1)", html)
+        self.assertNotIn("<b>x</b>", html)                 # details are escaped
+        self.assertIn("noindex", html)
+        self.assertIn("hali yaratilmagan", empty)
+
+
 class MigrationTests(unittest.TestCase):
     UP = (ROOT / "migrations" / "028_oak_ingest_quality.sql").read_text(encoding="utf-8")
     DOWN = (ROOT / "migrations" / "rollback" / "028_oak_ingest_quality.down.sql").read_text(encoding="utf-8")
