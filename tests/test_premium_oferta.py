@@ -36,9 +36,10 @@ class OfertaTests(unittest.TestCase):
                      "Premium obuna (1 yil, 365 kun) — <strong>249 000 so'm</strong>",
                      "AI mavzu tahlili (1 marta) — <strong>10 000 so'm</strong>",
                      "<strong>5 000 so'm</strong>", "(7, 30 yoki 365 kun)",
-                     "haftalik, oylik yoki yillik"):
+                     "haftalik, oylik yoki yillik",
+                     "Kredit Premium obuna muddati tugaganidan keyin ham amal qiladi"):
             self.assertIn(text, html, msg=text)
-        for gone in ("29 000 so'm", "eksport", "CSV", "cheksiz AI mavzu tahlili"):
+        for gone in ("29 000 so'm", "eksport", "CSV", "cheksiz AI mavzu tahlili"):  # oferta
             self.assertNotIn(gone, html, msg=gone)
 
     def test_refund_rule_is_the_same_for_every_tariff(self):
