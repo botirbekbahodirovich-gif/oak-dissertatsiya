@@ -899,12 +899,12 @@ def premium_page():
             'analysis': f"{info['analysis_limit']} ta tahlil / {limit_period}",
             'current': key == plan,
         })
-    from utils.premium_features import feature_groups
+    from utils.premium_features import feature_rows
     return render_template(
         'premium.html',
         is_premium=plan is not None,
         cards=cards,
-        feature_groups=feature_groups(),
+        feature_rows=feature_rows(),
         one_time_price=price_som('topic_analysis_1'),
         one_time_premium_price=price_som('topic_analysis_1_premium'),
         test_mode=ATMOS_TEST_MODE,

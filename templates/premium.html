@@ -26,13 +26,17 @@
   border-radius:var(--radius-default); background:var(--color-success-soft);
   color:var(--color-success-ink); font-weight:600; }
 .pr-status a { color:var(--color-action-blue); }
-.pr-group + .pr-group { margin-top:var(--space-32); }
 .pr-group__note { color:var(--color-text-secondary); font-size:var(--text-small); margin:var(--space-4) 0 var(--space-12); }
-.pr-table { min-width:520px; }
+.pr-legend { list-style:none; margin:0 0 var(--space-16); padding:0; display:flex; flex-wrap:wrap;
+  gap:var(--space-8) var(--space-24); color:var(--color-text-secondary); font-size:var(--text-small); }
+.pr-table { min-width:640px; }
 .pr-table td, .pr-table th { white-space:normal; vertical-align:top; }
-.pr-table th:first-child, .pr-table td:first-child { width:34%; }
-.pr-yes { color:var(--color-success-ink); font-weight:600; }
-.pr-no { color:var(--color-text-muted); }
+.pr-table th:first-child { width:24%; }
+.pr-table td:nth-child(2) { width:28%; }
+.pr-now { display:block; margin-top:var(--space-4); color:var(--color-text-muted); font-size:var(--text-meta); }
+.pr-items { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-8); }
+.pr-items li { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-12); }
+.pr-items .ol-badge { flex-shrink:0; }
 .pr-once { display:flex; align-items:center; justify-content:space-between; gap:var(--space-16); flex-wrap:wrap; }
 .pr-once__price { font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .pr-err { display:none; margin-top:var(--space-16); padding:var(--space-12) var(--space-16);
@@ -95,45 +99,39 @@
 
   <section class="ol-section" aria-labelledby="pr-features-title">
     <h2 id="pr-features-title" class="ol-h4">Bepul va Premium</h2>
-    {% for g in feature_groups %}
-    <div class="pr-group">
-      <h3 class="ol-h5">{{ g.title }}</h3>
-      {% if g.note %}<p class="pr-group__note">{{ g.note }}</p>{% endif %}
-      <div class="ol-table-wrap">
-        <table class="ol-table pr-table">
-          {% if g.status == 'live' %}
-          <thead><tr><th scope="col">Imkoniyat</th><th scope="col">Bepul</th><th scope="col">Premium</th></tr></thead>
-          <tbody>
-            {% for r in g.rows %}
-            <tr>
-              <th scope="row">{% if r.href %}<a href="{{ r.href }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</th>
-              <td>{% if r.free %}{{ r.free }}{% else %}<span class="pr-no">Yo'q</span>{% endif %}</td>
-              <td>{% if r.premium is sameas true %}<span class="pr-yes"><i class="bi bi-check-lg" aria-hidden="true"></i> Bor</span>{% else %}{{ r.premium }}{% endif %}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-          {% else %}
-          <thead><tr><th scope="col">Imkoniyat</th><th scope="col">Holati</th></tr></thead>
-          <tbody>
-            {% for r in g.rows %}
-            <tr>
-              <th scope="row">{% if r.href %}<a href="{{ r.href }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</th>
-              <td>
-                {% if g.status == 'open' %}
-                <span class="ol-badge ol-badge--success">Hozircha hammaga ochiq</span>
-                <span class="ol-badge ol-badge--neutral">Tez orada Premium'da</span>
-                {% else %}
-                <span class="ol-badge ol-badge--notice">Tez kunda</span>
-                {% endif %}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-          {% endif %}
-        </table>
-      </div>
+    <ul class="pr-legend" aria-label="Belgilar izohi">
+      <li><span class="ol-badge ol-badge--premium"><i class="bi bi-check-lg" aria-hidden="true"></i> Premium</span>
+        hozir Premium bilan ochiladi</li>
+      <li><span class="ol-badge ol-badge--success">Hozircha hammaga ochiq</span>
+        hozir bepul ishlaydi, tez orada Premium'da</li>
+      <li><span class="ol-badge ol-badge--notice">Tez kunda</span>
+        ustida ishlayapmiz, hozircha mavjud emas</li>
+    </ul>
+    <div class="ol-table-wrap">
+      <table class="ol-table pr-table">
+        <thead><tr><th scope="col">Imkoniyat</th><th scope="col">Bepul</th><th scope="col">Premium</th></tr></thead>
+        <tbody>
+          {% for r in feature_rows %}
+          <tr>
+            <th scope="row">{% if r.href %}<a href="{{ r.href }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</th>
+            <td>{{ r.free }}{% if r.free_now %}<span class="pr-now">Hozir: {{ r.free_now }}</span>{% endif %}</td>
+            <td>
+              <ul class="pr-items">
+                {% for it in r['items'] %}
+                <li data-status="{{ it.status }}">
+                  <span>{{ it.text }}</span>
+                  {% if it.status == 'live' %}<span class="ol-badge ol-badge--premium"><i class="bi bi-check-lg" aria-hidden="true"></i> Premium</span>
+                  {% elif it.status == 'open' %}<span class="ol-badge ol-badge--success">Hozircha hammaga ochiq</span>
+                  {% else %}<span class="ol-badge ol-badge--notice">Tez kunda</span>{% endif %}
+                </li>
+                {% endfor %}
+              </ul>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
-    {% endfor %}
   </section>
 
   <section class="ol-section" aria-labelledby="pr-once-title">

@@ -496,28 +496,86 @@ class PremiumPageTests(_PaymentsCase):
 
     def test_feature_table_is_honest(self):
         html = self._html()
-        for text in ("Hozircha hammaga ochiq", "Tez orada Premium'da", "Tez kunda",
-                     "Kafedra hujjatlari", "Mavzu pasporti"):
+        for text in ("Hozircha hammaga ochiq", "Tez kunda", "Kafedra hujjatlari",
+                     "AI mavzu tahlili (Mavzu pasporti)",
+                     "Kengashlar statistikasi (himoyalar soni)", "Hozir: hozircha cheklovsiz"):
             self.assertIn(text, html, msg=text)
-        for gone in ("CSV", "eksport", "Saqlangan tahlillar", "cheksiz AI", "Cheksiz AI"):
+        for gone in ("Saqlangan tahlillar", "cheksiz AI", "Cheksiz AI", "5 000 qatorgacha"):
             self.assertNotIn(gone, html, msg=gone)
 
+    def _items(self):
+        from utils.premium_features import feature_rows
+        return {it["text"]: it["status"] for r in feature_rows() for it in r["items"]}
+
+    def test_table_follows_the_agreed_rows(self):
+        from utils.premium_features import feature_rows
+        names = [r["name"] for r in feature_rows()]
+        self.assertEqual(len(names), 16)
+        self.assertEqual(len(set(names)), 16)
+        for name in ("Dissertatsiyalar", "Olim profili", "Universitet profili",
+                     "Kengashlar, rahbar topish", "Reyting va H-index", "AI yordamchi",
+                     "Chuqur AI hisobot", "Maqolalar", "Jurnal tekshiruvi",
+                     "Kuzatuv va bildirishnomalar", "Antiplagiat", "Dona mavzu tahlili"):
+            self.assertIn(name, names)
+
+    def test_unbuilt_features_are_only_announced(self):
+        items = self._items()
+        for text in ("Excel/CSV eksport", "Qidiruvni saqlash", "Reyting dinamikasi",
+                     "O'z o'rnini kuzatish", "Kengash yuklamasi", "Rahbar va kengash yuklamasi",
+                     "O'zbekcha annotatsiya", "Antiplagiat tekshiruvi", "20 tagacha"):
+            self.assertEqual(items[text], "soon", msg=text)
+        self.assertTrue(any(t.startswith("Haftalik tarif: 5 ta") and s == "soon"
+                            for t, s in items.items()))
+
+    def test_open_features_are_not_presented_as_premium_only(self):
+        items = self._items()
+        for text in ("Ilmiy shajara", "Opponentlik tarixi", "Hamkorlik grafi",
+                     "OTMlar bilan solishtirish", "Kengashlar statistikasi (himoyalar soni)",
+                     "Rahbarning shogirdlar statistikasi", "Filtrlar", "Kuniga 30 ta savol",
+                     "Cheksiz", "Muddat eslatmalari (Telegram)", "Kafedra hujjatlari: to'liq"):
+            self.assertEqual(items[text], "open", msg=text)
+
+    def test_live_marks_only_what_the_code_enforces(self):
+        """`live` = Premium tekshiruvi kodda bor. Yangi `live` band qo'shilsa, shu
+        ro'yxat ham ongli ravishda yangilanishi kerak."""
+        from blueprints.maqolalar import PREMIUM_DAILY_SHIELD
+        live = sorted(t for t, s in self._items().items() if s == "live")
+        self.assertEqual(live, sorted([
+            "5 000 so'm (tarif limitidan keyin)",
+            "Haftalik tarif: 10 ta / hafta; oylik va yillik: 30 ta / oy — to'liq natija, AI xulosa bilan",
+            "Konstruktor: cheksiz loyihalar",
+            f"Kuniga {PREMIUM_DAILY_SHIELD} ta qidiruv",
+            "Mavzu noyobligining AI bahosi",
+        ]))
+
+    def test_rendered_badges_match_the_statuses(self):
+        html = self._html()
+        statuses = list(self._items().values())
+        for status in ("live", "open", "soon"):
+            self.assertEqual(html.count(f'data-status="{status}"'), statuses.count(status), msg=status)
+
     def test_feature_links_point_at_real_routes(self):
-        from utils.premium_features import OPEN_FEATURES, live_features
+        from utils.premium_features import feature_rows
         adapter = app.url_map.bind("localhost")
-        hrefs = [h for _, h in OPEN_FEATURES if h] + [r["href"] for r in live_features() if r["href"]]
+        hrefs = [r["href"] for r in feature_rows() if r["href"]]
         self.assertTrue(hrefs)
         for href in hrefs:
             adapter.match(href, method="GET")   # raises NotFound for a dead link
 
-    def test_live_rows_quote_the_limits_the_code_enforces(self):
-        from blueprints.maqolalar import FREE_DAILY_LIMIT, PREMIUM_DAILY_SHIELD
-        from utils.premium_features import live_features
-        text = " | ".join(f"{r['free']} {r['premium']}" for r in live_features())
-        for needle in (f"Oyiga {topic_analysis.FREE_MONTHLY_LIMIT} ta", "10 ta / hafta",
-                       "30 ta / oy", "10 000 so'm", "5 000 so'm",
-                       f"Kuniga {FREE_DAILY_LIMIT} ta", f"Kuniga {PREMIUM_DAILY_SHIELD} tagacha"):
-            self.assertIn(needle, text, msg=needle)
+    def test_free_column_quotes_the_limits_the_code_enforces(self):
+        from blueprints.maqolalar import FREE_DAILY_LIMIT
+        from blueprints.subscriptions import MAX_SUBSCRIPTIONS
+        from utils.premium_features import feature_rows
+        rows = {r["name"]: r for r in feature_rows()}
+        self.assertIn(f"Oyiga {topic_analysis.FREE_MONTHLY_LIMIT} ta",
+                      rows["AI mavzu tahlili (Mavzu pasporti)"]["free"])
+        self.assertEqual(rows["Dona mavzu tahlili"]["free"], "10 000 so'm")
+        self.assertEqual(rows["Maqolalar"]["free"], f"Kuniga {FREE_DAILY_LIMIT} ta qidiruv")
+        # reja hali kodda yo'q bo'lgan joyda hozirgi holat ochiq aytiladi
+        self.assertEqual(rows["Kuzatuv va bildirishnomalar"]["free_now"],
+                         f"hozircha hammaga {MAX_SUBSCRIPTIONS} ta")
+        for name in ("AI yordamchi", "Jurnal tekshiruvi"):
+            self.assertEqual(rows[name]["free_now"], "hozircha cheklovsiz")
 
 
 # ── 5. Paywall'lar ───────────────────────────────────────────────────────────
