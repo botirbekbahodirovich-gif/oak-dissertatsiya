@@ -2679,6 +2679,24 @@ def api_mavzu_tahlili():
 
 @app.route("/api/mavzu-tahlili/ai", methods=["POST"])
 def api_mavzu_tahlili_ai():
+    # "Deep" AI tahlil — Premium imkoniyati. /compare sahifasi va AI'siz
+    # qidiruv (/api/mavzu-tahlili) hammaga ochiq qoladi; bu yerda mehmon va
+    # bepul foydalanuvchi uchun AI umuman chaqirilmaydi (xarajat nazorati).
+    if not getattr(current_user, 'is_authenticated', False):
+        return jsonify({"error": "login_required",
+                        "message": "AI tahlil uchun tizimga kiring."}), 401
+    from blueprints.payments import user_has_premium
+    if not user_has_premium(current_user.id):
+        return jsonify({
+            "error": "payment_required",
+            "message": "Mavzu noyobligining AI bahosi Premium tarifida ochiladi.",
+            "paywall": {
+                "feature_name": "Mavzu noyobligi — AI baho",
+                "sub": "Bu tahlil Premium tarifida ochiladi.",
+                "benefits": ["Noyoblik bahosi (1–10) va asoslari",
+                             "Eng o'xshash mavzular bilan taqqoslash",
+                             "Mavzuni noyoblashtirish bo'yicha takliflar"],
+            }}), 402
     from services.ai_client import AIError, complete, extract_json
     body = request.get_json(silent=True) or {}
     mavzu = (body.get("mavzu") or "").strip()

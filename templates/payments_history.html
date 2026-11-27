@@ -5,7 +5,7 @@
 <style>
 .ph-wrap { max-width:860px; margin:0 auto; }
 .ph-wrap h1 { font-size:1.5rem; font-weight:600; margin-bottom:18px; }
-.ph-status-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; margin-bottom:22px; }
+.ph-status-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:14px; margin-bottom:22px; }
 .ph-stat { background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-default); padding:16px 18px; }
 .ph-stat .l { color:var(--color-action); font-size:0.8rem; font-weight:600; }
 .ph-stat .v { color:var(--color-text-primary); font-size:1.05rem; font-weight:600; margin-top:4px; }
@@ -40,7 +40,6 @@
       <div class="l">Premium holati</div>
       <div class="v">
         {% if premium_until %}<i class="bi bi-star-fill" aria-hidden="true"></i> {{ premium_until.strftime('%Y-%m-%d') }} gacha
-        {% elif is_premium %}<i class="bi bi-star-fill" aria-hidden="true"></i> Faol
         {% else %}— <a href="/premium" style="color:var(--color-action);font-size:0.85rem;">Ulash</a>{% endif %}
       </div>
     </div>
@@ -48,10 +47,12 @@
       <div class="l">Tahlil krediti</div>
       <div class="v">{{ credits.get('topic_analysis', 0) }} ta</div>
     </div>
+    {% if credits.get('csv_export', 0) %}
     <div class="ph-stat">
       <div class="l">Eksport krediti</div>
       <div class="v">{{ credits.get('csv_export', 0) }} ta</div>
     </div>
+    {% endif %}
   </div>
 
   <div class="ph-table-card">

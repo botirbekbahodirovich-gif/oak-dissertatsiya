@@ -1,207 +1,183 @@
 {% extends "base.html" %}
-{% block title %}Olimlar.uz Premium — cheksiz tahlil va eksport{% endblock %}
-{% block meta_description %}Olimlar.uz Premium: cheksiz AI mavzu tahlili, to'liq CSV eksport, cheksiz Konstruktor loyihalari. Oylik 29 000 yoki yillik 249 000 so'm — UzCard/Humo orqali.{% endblock %}
+{% from "components/page_header.html" import page_header %}
+{# Narx, muddat va limitlar shu faylda YOZILMAGAN: hammasi blueprints/payments.py
+   (PRODUCTS, PREMIUM_PLANS) va utils/premium_features.py dan keladi. #}
+{% block title %}Olimlar.uz Premium — tariflar va imkoniyatlar{% endblock %}
+{% block meta_description %}Olimlar.uz Premium: to'liq AI mavzu tahlili, kengaytirilgan maqolalar tahlili va cheksiz Konstruktor loyihalari. Haftalik {{ fmt_som(cards[0].price) }}, oylik {{ fmt_som(cards[1].price) }} yoki yillik {{ fmt_som(cards[2].price) }} so'm.{% endblock %}
 
 {% block extra_head %}
 <style>
-/* Premium — light-only, dizayn tizimi tokenlari bilan.
-   Ilgari bu sahifada to'q gradient hero, gradient tugmalar va to'q kartalar
-   bor edi; ustiga [data-bs-theme="light"] override'lari qo'yilgan edi. */
-.content-main { padding:0 !important; max-width:none !important; width:100% !important; margin:0 !important; }
-
-.pr-hero { background:var(--color-background-soft); border-bottom:1px solid var(--color-border);
-  padding:var(--space-64) var(--space-24) var(--space-48); text-align:center; }
-.pr-hero h1 { font-family:var(--font-serif); font-size:var(--text-h2); font-weight:600;
-  color:var(--color-text-primary); margin:0 0 var(--space-12); line-height:var(--leading-heading); }
-/* Brend aksenti: gradient matn emas, oddiy orange urg'u. */
-.pr-hero h1 .pr-grad { color:var(--color-brand-orange); }
-.pr-hero p { color:var(--color-text-muted); font-size:var(--text-body-lg); max-width:620px; margin:0 auto; }
-.pr-ribbon { display:inline-block; margin-bottom:var(--space-12); background:var(--color-notice-soft);
-  color:var(--color-text-secondary); font-weight:600; font-size:var(--text-meta); padding:2px var(--space-12);
-  border-radius:var(--radius-rounded); letter-spacing:0.06em; }
-.pr-wrap { max-width:980px; margin:0 auto; padding:0 var(--space-24) var(--space-64); }
-.pr-active { margin-top:var(--space-24); background:var(--color-success-soft);
-  border:1px solid var(--color-success-soft); color:var(--color-success-ink);
-  border-radius:var(--radius-default); padding:var(--space-16); font-weight:600; text-align:center; }
-
-.pr-cards { display:grid; grid-template-columns:1fr 1fr; gap:var(--gutter); margin-top:var(--space-32); }
-.pr-card { background:var(--color-white); border:1px solid var(--color-border);
-  border-radius:var(--radius-default); padding:var(--space-32); position:relative;
-  display:flex; flex-direction:column; }
-/* Tavsiya etilgan tarif — soyasiz, faqat blue chegara bilan ajraladi. */
-.pr-card.year { border-color:var(--color-action-blue); }
-.pr-badge { position:absolute; top:-12px; right:var(--space-20); background:var(--color-action-blue);
-  color:var(--color-surface); font-size:var(--text-meta); font-weight:600; padding:2px var(--space-12);
-  border-radius:var(--radius-rounded); }
-.pr-plan { color:var(--color-text-muted); font-weight:600; font-size:var(--text-small);
-  text-transform:uppercase; letter-spacing:0.08em; }
-.pr-price { color:var(--color-text-primary); font-size:var(--text-h3); font-weight:600;
-  margin:var(--space-8) 0 2px; font-variant-numeric:tabular-nums; }
-.pr-price span { font-size:var(--text-small); color:var(--color-text-muted); font-weight:600; }
-.pr-permo { color:var(--color-text-muted); font-size:var(--text-small); margin-bottom:var(--space-16); }
-.pr-buy { margin-top:auto; min-height:44px; background:var(--color-action-blue); color:var(--color-surface);
-  border:none; padding:var(--space-12) var(--space-20); border-radius:var(--radius-default);
-  font-size:var(--text-body); font-weight:600; cursor:pointer; width:100%;
-  transition:background 0.15s; text-align:center; text-decoration:none;
-  display:flex; align-items:center; justify-content:center; }
-.pr-buy:hover { background:var(--color-action-blue-dark); color:var(--color-surface); }
-.pr-buy:disabled { opacity:0.55; cursor:not-allowed; }
-
-.pr-table-card { margin-top:var(--space-40); background:var(--color-white);
-  border:1px solid var(--color-border); border-radius:var(--radius-default); overflow:hidden; }
-.pr-table-card h2 { font-size:var(--text-h5); font-weight:600; color:var(--color-text-primary);
-  margin:0; padding:var(--space-20) var(--space-24) var(--space-4); }
-.pr-table-scroll { overflow-x:auto; }
-.pr-table { width:100%; border-collapse:collapse; min-width:520px; }
-.pr-table th, .pr-table td { padding:var(--space-12) var(--space-24); text-align:left;
-  font-size:var(--text-small); border-top:1px solid var(--color-border-subtle); }
-.pr-table th { color:var(--color-text-muted); font-weight:500; border-top:none;
-  background:var(--color-background-soft); }
-.pr-table th:not(:first-child), .pr-table td:not(:first-child) { text-align:center; width:160px; }
-.pr-table td { color:var(--color-text-secondary); }
-.pr-yes { color:var(--color-success); font-weight:600; }
-.pr-no { color:var(--color-text-muted); }
-.pr-col-prem { background:var(--color-blue-soft); }
-
-.pr-once { margin-top:var(--space-40); }
-.pr-once h2 { font-size:var(--text-h5); font-weight:600; color:var(--color-text-primary); margin:0 0 var(--space-6); }
-.pr-once p { color:var(--color-text-muted); font-size:var(--text-small); margin:0 0 var(--space-16); }
-.pr-once-grid { display:grid; grid-template-columns:1fr 1fr; gap:var(--gutter); }
-.pr-once-card { background:var(--color-white); border:1px solid var(--color-border);
-  border-radius:var(--radius-default); padding:var(--space-20); display:flex; align-items:center;
-  justify-content:space-between; gap:var(--space-16); flex-wrap:wrap; }
-.pr-once-name { color:var(--color-text-primary); font-weight:600; }
-.pr-once-desc { color:var(--color-text-muted); font-size:var(--text-meta); margin-top:2px; }
-.pr-once-price { color:var(--color-text-primary); font-weight:600; font-size:var(--text-body);
-  white-space:nowrap; font-variant-numeric:tabular-nums; }
-.pr-once-btn { min-height:44px; background:var(--color-white); color:var(--color-text-secondary);
-  border:1px solid var(--color-border); padding:var(--space-8) var(--space-16);
-  border-radius:var(--radius-default); font-weight:600; font-size:var(--text-small); cursor:pointer; }
-.pr-once-btn:hover { border-color:var(--color-action-blue); color:var(--color-action-blue); }
-
-.pr-pay-row { margin-top:var(--space-48); text-align:center; }
-.pr-pay-row .pr-pay-title { color:var(--color-text-muted); font-size:var(--text-small); margin-bottom:var(--space-12); }
-.pr-logos { display:flex; justify-content:center; align-items:center; gap:var(--space-16); flex-wrap:wrap; }
-.pr-logo { border-radius:var(--radius-default); padding:var(--space-8) var(--space-20);
-  font-weight:600; font-size:var(--text-small); letter-spacing:0.02em; }
-.pr-logo.active { background:var(--color-white); color:var(--color-action-blue-dark);
-  border:1px solid var(--color-action-blue); }
-.pr-logo.soon { background:var(--color-background-soft); color:var(--color-text-muted);
-  border:1px solid var(--color-border); position:relative; }
-.pr-soon-lbl { display:block; font-size:var(--text-meta); font-weight:600;
-  color:var(--color-text-muted); letter-spacing:0.05em; margin-top:1px; }
-.pr-legal { margin-top:var(--space-32); text-align:center; color:var(--color-text-muted); font-size:var(--text-small); }
-.pr-legal a { color:var(--color-action-blue); text-decoration:none; }
-.pr-legal a:hover { text-decoration:underline; }
-.pr-err { display:none; margin-top:var(--space-20); background:var(--color-error-soft);
-  border:1px solid var(--color-error-soft); color:var(--color-error);
-  border-radius:var(--radius-default); padding:var(--space-12) var(--space-16);
+/* Premium sahifasi — sahifa-lokal uslublar, faqat dizayn tizimi tokenlari. */
+.pr-plans { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:var(--gutter); }
+.pr-plan { display:flex; flex-direction:column; gap:var(--space-8); }
+.pr-plan--featured { border-color:var(--color-action-blue); }
+.pr-plan__head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-8); flex-wrap:wrap; }
+.pr-plan__name { font-size:var(--text-small); font-weight:600; color:var(--color-text-secondary);
+  text-transform:uppercase; letter-spacing:0.08em; margin:0; }
+.pr-plan__price { font-size:var(--text-h3); font-weight:600; color:var(--color-text-primary);
+  font-variant-numeric:tabular-nums; line-height:var(--leading-heading); margin:0; }
+.pr-plan__price span { font-size:var(--text-small); font-weight:500; color:var(--color-text-muted); }
+.pr-plan__meta { font-size:var(--text-small); color:var(--color-text-secondary); margin:0; }
+.pr-plan__action { margin-top:auto; padding-top:var(--space-12); display:flex; flex-direction:column; gap:var(--space-8); }
+.pr-offline { margin:0; padding:var(--space-12); background:var(--color-background-soft);
+  border-radius:var(--radius-default); color:var(--color-text-secondary);
   font-size:var(--text-small); text-align:center; }
-
-@media (max-width: 767px) {
-  .pr-cards, .pr-once-grid { grid-template-columns:1fr; }
-  .pr-hero { padding:var(--space-32) var(--space-16); }
-  .pr-hero h1 { font-size:32px; }
-  .pr-cards { margin-top:var(--space-24); }
-}
+.pr-status { padding:var(--space-16); border:1px solid var(--color-border);
+  border-radius:var(--radius-default); background:var(--color-success-soft);
+  color:var(--color-success-ink); font-weight:600; }
+.pr-status a { color:var(--color-action-blue); }
+.pr-group + .pr-group { margin-top:var(--space-32); }
+.pr-group__note { color:var(--color-text-secondary); font-size:var(--text-small); margin:var(--space-4) 0 var(--space-12); }
+.pr-table { min-width:520px; }
+.pr-table td, .pr-table th { white-space:normal; vertical-align:top; }
+.pr-table th:first-child, .pr-table td:first-child { width:34%; }
+.pr-yes { color:var(--color-success-ink); font-weight:600; }
+.pr-no { color:var(--color-text-muted); }
+.pr-once { display:flex; align-items:center; justify-content:space-between; gap:var(--space-16); flex-wrap:wrap; }
+.pr-once__price { font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.pr-err { display:none; margin-top:var(--space-16); padding:var(--space-12) var(--space-16);
+  background:var(--color-error-soft); color:var(--color-error);
+  border-radius:var(--radius-default); font-size:var(--text-small); }
+.pr-legal { color:var(--color-text-secondary); font-size:var(--text-small); }
+@media (max-width: 1023px) { .pr-plans { grid-template-columns:1fr; } }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="pr-hero">
-  {% if test_mode and is_admin and not is_production %}<span class="pr-ribbon">TEST REJIM</span><br>{% endif %}
-  <h1>Olimlar.uz <span class="pr-grad">Premium</span></h1>
-  <p>Ilmiy izlanishingizni tezlashtiring: cheksiz AI mavzu tahlili, to'liq ma'lumot eksporti va Konstruktorda cheksiz loyihalar — bitta obunada.</p>
-</div>
+{% set can_pay = premium_ui.payments_enabled %}
+<div class="ol-page">
+  {{ page_header('Olimlar.uz Premium',
+                 "To'liq AI mavzu tahlili, kengaytirilgan maqolalar tahlili va cheksiz Konstruktor loyihalari — bitta obunada.",
+                 crumbs=[('Bosh sahifa', '/')]) }}
 
-<div class="pr-wrap">
-  {% if is_premium %}
-  <div class="pr-active"><i class="bi bi-star-fill" aria-hidden="true"></i> Sizda Premium faol — barcha imkoniyatlar ochiq. <a href="/cabinet/tolovlar" style="color:var(--color-text-secondary);">To'lovlarim →</a></div>
+  {% if test_mode and is_admin and not is_production %}
+  <p><span class="ol-badge ol-badge--notice">TEST REJIM</span></p>
   {% endif %}
 
-  <div class="pr-cards" {% if is_premium %}style="margin-top:26px;"{% endif %}>
-    <div class="pr-card">
-      <div class="pr-plan">Oylik</div>
-      <div class="pr-price">{{ '{:,}'.format(prices_som['premium_month']).replace(',', ' ') }} <span>so'm</span></div>
-      <div class="pr-permo">har oy uchun</div>
-      <button class="pr-buy" data-product="premium_month">Premium olish</button>
-    </div>
-    <div class="pr-card year">
-      <div class="pr-badge">2 oy tejang</div>
-      <div class="pr-plan">Yillik</div>
-      <div class="pr-price">{{ '{:,}'.format(prices_som['premium_year']).replace(',', ' ') }} <span>so'm</span></div>
-      <div class="pr-permo">yiliga — oyiga ≈ 20 750 so'm</div>
-      <button class="pr-buy" data-product="premium_year">Premium olish</button>
-    </div>
-  </div>
+  {% if is_premium %}
+  <p class="pr-status"><i class="bi bi-star-fill" aria-hidden="true"></i>
+    Sizda Premium faol. Muddati va to'lovlar: <a href="/cabinet/tolovlar">To'lovlarim</a>.
+    Yangi to'lov amaldagi muddat ustiga qo'shiladi.</p>
+  {% endif %}
 
-  <div id="pr-err" class="pr-err"></div>
-
-  <div class="pr-table-card">
-    <h2>Bepul va Premium taqqoslash</h2>
-    <div class="pr-table-scroll">
-      <table class="pr-table">
-        <thead>
-          <tr><th>Imkoniyat</th><th>Bepul</th><th class="pr-col-prem">Premium</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>AI mavzu tahlili</td><td>Oyiga 1 ta</td><td class="pr-col-prem pr-yes">Cheksiz</td></tr>
-          <tr><td>Tahlil natijasi</td><td>Top-3 o'xshash ish</td><td class="pr-col-prem pr-yes">To'liq (AI xulosa bilan)</td></tr>
-          <tr><td>CSV eksport</td><td>50 qator</td><td class="pr-col-prem pr-yes">5 000 qatorgacha, cheksiz</td></tr>
-          <tr><td>Konstruktor loyihalari</td><td>1 ta</td><td class="pr-col-prem pr-yes">Cheksiz</td></tr>
-          <tr><td>OAK-format hujjat eksporti</td><td class="pr-no">—</td><td class="pr-col-prem pr-yes"><i class="bi bi-check-lg" aria-hidden="true"></i></td></tr>
-          <tr><td>Saqlangan tahlillar</td><td class="pr-no">—</td><td class="pr-col-prem pr-yes"><i class="bi bi-check-lg" aria-hidden="true"></i></td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <div class="pr-once">
-    <h2>Bir martalik xizmatlar</h2>
-    <p>Obunasiz, faqat kerak bo'lganda foydalaning:</p>
-    <div class="pr-once-grid">
-      <div class="pr-once-card">
-        <div>
-          <div class="pr-once-name"> AI mavzu tahlili</div>
-          <div class="pr-once-desc">1 ta to'liq tahlil — AI xulosa va barcha o'xshash ishlar</div>
+  <section class="ol-section" aria-labelledby="pr-plans-title">
+    <h2 id="pr-plans-title" class="ol-h4">Tariflar</h2>
+    <div class="pr-plans">
+      {% for c in cards %}
+      <article class="ol-card pr-plan{% if c.key == 'year' %} pr-plan--featured{% endif %}">
+        <div class="pr-plan__head">
+          <h3 class="pr-plan__name">{{ c.label }}</h3>
+          {% if c.current %}<span class="ol-badge ol-badge--success">Joriy tarifingiz</span>
+          {% elif c.saving_pct %}<span class="ol-badge ol-badge--info">Oylikka nisbatan {{ c.saving_pct }}% arzon</span>{% endif %}
         </div>
-        <div class="pr-once-price">{{ '{:,}'.format(prices_som['topic_analysis_1']).replace(',', ' ') }} so'm</div>
-        <button class="pr-once-btn" data-product="topic_analysis_1">Sotib olish</button>
-      </div>
-      <div class="pr-once-card">
-        <div>
-          <div class="pr-once-name"> To'liq CSV eksport</div>
-          <div class="pr-once-desc">1 ta eksport — 5 000 qatorgacha, filtr bo'yicha</div>
+        <p class="pr-plan__price">{{ fmt_som(c.price) }} <span>so'm / {{ c.period }}</span></p>
+        <p class="pr-plan__meta">{{ c.days }} kun{% if c.per_month %} · oyiga taxminan {{ fmt_som(c.per_month) }} so'm{% endif %}</p>
+        <p class="pr-plan__meta">AI mavzu tahlili: {{ c.analysis }}</p>
+        <div class="pr-plan__action">
+          {% if can_pay %}
+          <button type="button" class="ol-btn {{ 'ol-btn--primary' if c.key == 'year' else 'ol-btn--secondary' }} ol-btn--block"
+                  data-product="{{ c.product }}">{{ c.label }} tarifni olish</button>
+          {% else %}
+          <p class="pr-offline">Onlayn to'lov tez orada ulanadi</p>
+          {% if premium_ui.contact_url %}
+          <a class="ol-btn ol-btn--secondary ol-btn--block" href="{{ premium_ui.contact_url }}"
+             target="_blank" rel="noopener noreferrer"><i class="bi bi-telegram" aria-hidden="true"></i>
+             Telegram orqali to'lash</a>
+          {% endif %}
+          {% endif %}
         </div>
-        <div class="pr-once-price">{{ '{:,}'.format(prices_som['csv_export_1']).replace(',', ' ') }} so'm</div>
-        <button class="pr-once-btn" data-product="csv_export_1">Sotib olish</button>
+      </article>
+      {% endfor %}
+    </div>
+    <p class="pr-group__note">Obuna avtomatik uzaytirilmaydi: muddat tugagach Premium o'chadi, yangi to'lovni o'zingiz qilasiz.</p>
+    <div id="pr-err" class="pr-err" role="alert"></div>
+  </section>
+
+  <section class="ol-section" aria-labelledby="pr-features-title">
+    <h2 id="pr-features-title" class="ol-h4">Bepul va Premium</h2>
+    {% for g in feature_groups %}
+    <div class="pr-group">
+      <h3 class="ol-h5">{{ g.title }}</h3>
+      {% if g.note %}<p class="pr-group__note">{{ g.note }}</p>{% endif %}
+      <div class="ol-table-wrap">
+        <table class="ol-table pr-table">
+          {% if g.status == 'live' %}
+          <thead><tr><th scope="col">Imkoniyat</th><th scope="col">Bepul</th><th scope="col">Premium</th></tr></thead>
+          <tbody>
+            {% for r in g.rows %}
+            <tr>
+              <th scope="row">{% if r.href %}<a href="{{ r.href }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</th>
+              <td>{% if r.free %}{{ r.free }}{% else %}<span class="pr-no">Yo'q</span>{% endif %}</td>
+              <td>{% if r.premium is sameas true %}<span class="pr-yes"><i class="bi bi-check-lg" aria-hidden="true"></i> Bor</span>{% else %}{{ r.premium }}{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          {% else %}
+          <thead><tr><th scope="col">Imkoniyat</th><th scope="col">Holati</th></tr></thead>
+          <tbody>
+            {% for r in g.rows %}
+            <tr>
+              <th scope="row">{% if r.href %}<a href="{{ r.href }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</th>
+              <td>
+                {% if g.status == 'open' %}
+                <span class="ol-badge ol-badge--success">Hozircha hammaga ochiq</span>
+                <span class="ol-badge ol-badge--neutral">Tez orada Premium'da</span>
+                {% else %}
+                <span class="ol-badge ol-badge--notice">Tez kunda</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          {% endif %}
+        </table>
       </div>
     </div>
-  </div>
+    {% endfor %}
+  </section>
 
-  <div class="pr-pay-row">
-    <div class="pr-pay-title">To'lov usullari — UzCard va Humo kartalari</div>
-    <div class="pr-logos">
-      <span class="pr-logo active">ATMOS</span>
-      <span class="pr-logo soon">Click<span class="pr-soon-lbl">Tez orada</span></span>
-      <span class="pr-logo soon">Payme<span class="pr-soon-lbl">Tez orada</span></span>
-      <span class="pr-logo soon">Uzum<span class="pr-soon-lbl">Tez orada</span></span>
+  <section class="ol-section" aria-labelledby="pr-once-title">
+    <h2 id="pr-once-title" class="ol-h4">Obunasiz: bitta tahlil</h2>
+    <div class="ol-card pr-once">
+      <div>
+        <div class="ol-card__title">AI mavzu tahlili — 1 ta to'liq tahlil</div>
+        <div class="ol-card__meta">AI xulosa va barcha o'xshash ishlar bilan.
+          Premium obunachilar uchun tarif limitidan keyin — {{ fmt_som(one_time_premium_price) }} so'm.</div>
+      </div>
+      <div class="pr-once__price">{{ fmt_som(one_time_premium_price if is_premium else one_time_price) }} so'm</div>
+      {% if can_pay %}
+      <button type="button" class="ol-btn ol-btn--secondary"
+              data-product="{{ 'topic_analysis_1_premium' if is_premium else 'topic_analysis_1' }}">Sotib olish</button>
+      {% else %}
+      <span class="pr-offline">Onlayn to'lov tez orada ulanadi</span>
+      {% endif %}
     </div>
-  </div>
+  </section>
 
-  <div class="pr-legal">
-    To'lovni amalga oshirish orqali siz <a href="/oferta">Ommaviy oferta</a> va
-    <a href="/tolovni-qaytarish">To'lovni qaytarish siyosati</a> shartlarini qabul qilasiz.
-    Karta ma'lumotlari faqat ATMOS himoyalangan sahifasida kiritiladi.
-  </div>
+  <section class="ol-section" aria-labelledby="pr-pay-title">
+    <h2 id="pr-pay-title" class="ol-h5">To'lov va shartlar</h2>
+    <p class="pr-legal">
+      {% if can_pay %}To'lov ATMOS orqali UzCard va Humo kartalari bilan qabul qilinadi; karta ma'lumotlari faqat ATMOS himoyalangan sahifasida kiritiladi.
+      {% else %}Onlayn to'lov (UzCard va Humo, ATMOS orqali) ulanish jarayonida.{% endif %}
+      To'lov qilish orqali siz <a href="/oferta">Ommaviy oferta</a> va
+      <a href="/tolovni-qaytarish">To'lovni qaytarish siyosati</a> shartlarini qabul qilasiz.
+    </p>
+  </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
+{% if premium_ui.payments_enabled %}
 <script>
 (function () {
   var LOGGED_IN = {{ 'true' if current_user.is_authenticated else 'false' }};
   var errEl = document.getElementById('pr-err');
+  function fail(btn, old, msg) {
+    btn.disabled = false;
+    btn.textContent = old;
+    errEl.textContent = msg;
+    errEl.style.display = 'block';
+  }
   function buy(btn) {
     if (!LOGGED_IN) {
       window.location.href = '/login?next=' + encodeURIComponent('/premium');
@@ -221,15 +197,9 @@
           window.location.href = res.data.redirect_url;
           return;
         }
-        btn.disabled = false;
-        btn.textContent = old;
-        errEl.textContent = (res.data && res.data.message) || "To'lovni boshlashda xatolik. Qayta urinib ko'ring.";
-        errEl.style.display = 'block';
+        fail(btn, old, (res.data && res.data.message) || "To'lovni boshlashda xatolik. Qayta urinib ko'ring.");
       }).catch(function () {
-        btn.disabled = false;
-        btn.textContent = old;
-        errEl.textContent = "Tarmoq xatosi. Qayta urinib ko'ring.";
-        errEl.style.display = 'block';
+        fail(btn, old, "Tarmoq xatosi. Qayta urinib ko'ring.");
       });
   }
   document.querySelectorAll('[data-product]').forEach(function (btn) {
@@ -237,4 +207,5 @@
   });
 })();
 </script>
+{% endif %}
 {% endblock %}

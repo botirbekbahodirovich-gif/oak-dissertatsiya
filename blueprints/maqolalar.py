@@ -35,7 +35,7 @@ from flask_login import login_required, current_user
 
 from app import csrf
 from data import get_connection
-from blueprints.payments import user_has_premium
+from blueprints.payments import fmt_som, price_som, user_has_premium
 
 maqolalar_bp = Blueprint('maqolalar', __name__)
 
@@ -73,10 +73,10 @@ _cache = {}                    # key -> (expires_at, data)
 
 _PAYWALL_INFO = {
     'feature_name': 'Maqolalar tahlili',
+    'sub': 'Bugungi bepul qidiruvlar tugadi.',
     'benefits': [
-        'Cheksiz maqola qidiruvi va research gap tahlili',
+        f'Kuniga {PREMIUM_DAILY_SHIELD} tagacha maqola qidiruvi va research gap tahlili',
         "250 mln+ maqola (OpenAlex) bo'yicha filtrlar",
-        "GOST/APA iqtibos va saqlash — cheklovsiz",
     ],
 }
 
@@ -348,6 +348,8 @@ def maqolalar_page():
                            is_premium=is_premium,
                            searches_left=searches_left,
                            free_daily_limit=FREE_DAILY_LIMIT,
+                           premium_daily_limit=PREMIUM_DAILY_SHIELD,
+                           paywall_fallback=_PAYWALL_INFO,
                            max_query_len=MAX_QUERY_LEN)
 
 
@@ -400,8 +402,8 @@ def api_search():
                                            "Ertaga davom eting."}), 429
         elif used >= FREE_DAILY_LIMIT:
             return jsonify({'error': 'payment_required',
-                            'message': "Kunlik limit tugadi. Premium bilan "
-                                       "cheksiz tahlil — 29,000 so'm/oy.",
+                            'message': "Kunlik bepul limit tugadi. Premium — haftasiga "
+                                       f"{fmt_som(price_som('premium_week'))} so'mdan.",
                             'paywall': _PAYWALL_INFO}), 402
 
     # ── OpenAlex: works sahifasi ─────────────────────────────────────────────

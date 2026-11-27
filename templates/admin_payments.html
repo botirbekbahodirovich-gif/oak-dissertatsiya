@@ -47,7 +47,7 @@
           <td>
             {% if r.status == 'paid' %}
             <form method="POST" action="/admin/payments/{{ r.id }}/refund" style="display:inline;"
-                  onsubmit="return confirm('#{{ r.id }} to\'lovni refunded deb belgilaysizmi? Ishlatilmagan entitlement bekor qilinadi (premium bo\'lsa is_premium qayta hisoblanadi). Pulni ATMOS kabinetida alohida qaytaring.');">
+                  onsubmit="return confirm('#{{ r.id }} to\'lovni refunded deb belgilaysizmi? Ishlatilmagan entitlement bekor qilinadi (premium bo\'lsa shu to\'lov bergan muddat o\'chiriladi). Pulni ATMOS kabinetida alohida qaytaring.');">
               {{ csrf_token()|safe }}
               <button type="submit" class="btn btn-sm"
                       style="background:var(--color-background);color:var(--color-text-secondary);padding:3px 10px;font-size:0.78rem;border-radius:var(--radius-default);">

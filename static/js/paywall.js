@@ -3,13 +3,21 @@
  * window.showPaywall({
  *   feature_name:     'AI mavzu tahlili',
  *   one_time_product: 'topic_analysis_1',   // /api/pay/create product_code
- *   one_time_price:   5000,                 // so'mda, faqat KO'RSATISH uchun
- *   benefits:         ['...', '...']        // ixtiyoriy
+ *   one_time_price:   10000,                // so'mda, serverdan keladi
+ *   benefits:         ['...', '...'],       // ixtiyoriy
+ *   sub:              '...',                // ixtiyoriy: sarlavha ostidagi matn
+ *   hide_premium:     true                  // ixtiyoriy: Premium tugmasiz
  * })
  *
  * Ikki CTA: bir martalik xarid (→ ATMOS checkout) va Premium (→ /premium).
  * Hech qachon allaqachon ochiq kontentni bloklamaydi — faqat chaqirilganda
- * ko'rinadi. Narxlar serverda (blueprints/payments.PRICES) tekshiriladi.
+ * ko'rinadi.
+ *
+ * Narx bu faylda YOZILMAGAN: templates/partials/paywall_assets.html
+ * window.OAK_PREMIUM = {payments_enabled, contact_url, from_price, prices} ni
+ * blueprints/payments.PRODUCTS dan beradi. Onlayn to'lov ulanmagan bo'lsa
+ * (payments_enabled=false) xarid tugmasi o'rnida "tez orada" yozuvi va
+ * (contact_url bo'lsa) "Telegram orqali to'lash" havolasi chiqadi.
  */
 (function () {
   'use strict';
@@ -99,6 +107,8 @@
       '.pw-btn.prem:hover{background:var(--color-premium);color:var(--color-white);text-decoration:underline;}' +
       '.pw-err{display:none;margin-top:8px;background:var(--color-error-soft);color:var(--color-error);' +
         'border:1px solid var(--color-error-soft);border-radius:4px;padding:10px 14px;font-size:0.85rem;}' +
+      '.pw-note{margin:0 0 10px;padding:10px 14px;background:var(--color-background-soft);' +
+        'color:var(--color-text-secondary);border-radius:4px;font-size:0.88rem;text-align:center;}' +
       '.pw-legal{margin-top:10px;color:var(--color-text-muted);font-size:0.75rem;text-align:center;}' +
       '.pw-legal a{color:var(--color-action);text-decoration:none;}';
     var el = document.createElement('style');
@@ -114,6 +124,25 @@
     var benefits = (opts.benefits || []).map(function (b) {
       return '<li>' + esc(b) + '</li>';
     }).join('');
+    var cfg = window.OAK_PREMIUM || {};
+    var canPay = cfg.payments_enabled === true;
+    var contact = typeof cfg.contact_url === 'string' && cfg.contact_url.indexOf('https://') === 0
+      ? cfg.contact_url : '';
+    var onceHtml = (opts.one_time_product && canPay)
+      ? '<button type="button" class="pw-btn once" data-product="' +
+          esc(opts.one_time_product) + '">Bir martalik' +
+          (opts.one_time_price ? ' — ' + fmt(opts.one_time_price) + ' so\'m' : '') + '</button>'
+      : '';
+    var premHtml = opts.hide_premium ? ''
+      : '<a class="pw-btn prem" href="/premium"><i class="bi bi-star-fill" aria-hidden="true"></i>&nbsp;' +
+          (cfg.from_price ? 'Premium — haftasiga ' + fmt(cfg.from_price) + ' so\'mdan'
+                          : 'Premium tariflari') + '</a>';
+    var offlineHtml = canPay ? ''
+      : '<p class="pw-note">Onlayn to\'lov tez orada ulanadi.</p>' +
+        (contact
+          ? '<a class="pw-btn once" href="' + esc(contact) + '" target="_blank" rel="noopener noreferrer">' +
+              '<i class="bi bi-telegram" aria-hidden="true"></i>&nbsp;Telegram orqali to\'lash</a>'
+          : '');
     overlay = document.createElement('div');
     overlay.className = 'pw-overlay';
     overlay.innerHTML =
@@ -121,16 +150,13 @@
         '<button type="button" class="pw-close" aria-label="Yopish">×</button>' +
         '<div class="pw-icon"><i class="bi bi-unlock" aria-hidden="true"></i></div>' +
         '<h3 class="pw-title">' + esc(opts.feature_name || 'Premium imkoniyat') + '</h3>' +
-        '<p class="pw-sub">Bepul limit tugadi. Davom etish uchun tanlang:</p>' +
+        '<p class="pw-sub">' + esc(opts.sub || 'Bepul limit tugadi. Davom etish uchun tanlang:') + '</p>' +
         (benefits ? '<ul class="pw-benefits">' + benefits + '</ul>' : '') +
-        (opts.one_time_product
-          ? '<button type="button" class="pw-btn once" data-product="' +
-              esc(opts.one_time_product) + '">Bir martalik — ' +
-              fmt(opts.one_time_price || '') + ' so\'m</button>'
-          : '') +
-        '<a class="pw-btn prem" href="/premium"><i class="bi bi-star-fill" aria-hidden="true"></i> Premium — 29 000 so\'m/oy</a>' +
+        onceHtml +
+        premHtml +
+        offlineHtml +
         '<div class="pw-err"></div>' +
-        '<div class="pw-legal">To\'lov ATMOS orqali (UzCard/Humo) · ' +
+        '<div class="pw-legal">' + (canPay ? 'To\'lov ATMOS orqali (UzCard/Humo) · ' : '') +
           '<a href="/oferta">Oferta</a> · <a href="/tolovni-qaytarish">Qaytarish</a></div>' +
       '</div>';
     document.body.appendChild(overlay);
