@@ -297,7 +297,7 @@ function runAI(mavzu, similar) {
     if (res.status === 401) { loginPrompt(); return; }
     if (res.status === 402) {
       body.innerHTML = '<div class="ai-unlock"><p>' + escapeHtml(d.message || 'Bu tahlil Premium tarifida ochiladi.') + '</p>' +
-        '<button type="button" class="ol-btn ol-btn--primary" id="ai-paywall-btn">Premium tariflarini ko\'rish</button></div>';
+        '<button type="button" class="ol-btn ol-btn--secondary" id="ai-paywall-btn">Premium tariflarini ko\'rish</button></div>';
       document.getElementById('ai-paywall-btn').addEventListener('click', function () {
         if (window.showPaywall) { window.showPaywall(d.paywall || { feature_name: 'Mavzu noyobligi — AI baho' }); }
         else { window.location.href = '/premium'; }

@@ -44,6 +44,16 @@
   border-radius:var(--radius-default); font-size:var(--text-small); }
 .pr-legal { color:var(--color-text-secondary); font-size:var(--text-small); }
 @media (max-width: 1023px) { .pr-plans { grid-template-columns:1fr; } }
+/* Tor ekranda suzuvchi AI yordamchi tugmasi karta matnini yopmasin: tugma pastdagi
+   alohida tasmada turadi, sahifa mazmuni shu tasmadan yuqorida tugaydi. */
+.pr-fab-strip { display:none; }
+@media (max-width: 640px) {
+  body { padding-bottom:64px; }
+  .pr-fab-strip { display:block; position:fixed; left:0; right:0; bottom:0; height:64px; z-index:9990;
+    background:var(--color-white); border-top:1px solid var(--color-border); }
+  body #ai-btn { bottom:8px; }
+  body .scroll-top { bottom:72px; }
+}
 </style>
 {% endblock %}
 
@@ -162,6 +172,7 @@
     </p>
   </section>
 </div>
+<div class="pr-fab-strip" aria-hidden="true"></div>
 {% endblock %}
 
 {% block scripts %}
