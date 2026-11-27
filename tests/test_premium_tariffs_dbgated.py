@@ -63,6 +63,9 @@ class PremiumDbCase(unittest.TestCase):
         from blueprints import payments, topic_analysis
         self.app, self.payments, self.topic = app, payments, topic_analysis
         self._cleanup_rows()
+        # Bog'lanmagan jurnal qatorlari (callback, manual, callback_disabled) to'lovga
+        # ulanmagan — ularni test boshidagi oxirgi id bo'yicha tozalaymiz.
+        self._log_base = self.q("SELECT COALESCE(MAX(id), 0) FROM payments_log")[0][0]
         self.addCleanup(self._cleanup_rows)
         for target, name, value in (
                 (payments, "get_connection", self.connect),
@@ -103,6 +106,9 @@ class PremiumDbCase(unittest.TestCase):
 
     def _cleanup_rows(self):
         like = PREFIX + "%"
+        base = getattr(self, "_log_base", None)
+        if base is not None:
+            self.q("DELETE FROM payments_log WHERE id > %s", (base,), fetch=False)
         ids = "(SELECT id FROM users WHERE username LIKE %s)"
         for sql in (
                 f"DELETE FROM payments_log WHERE payment_id IN (SELECT id FROM payments WHERE user_id IN {ids})",
