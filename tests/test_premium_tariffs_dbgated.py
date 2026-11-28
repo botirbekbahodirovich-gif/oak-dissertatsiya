@@ -384,7 +384,7 @@ class ScriptAndMigrationTests(PremiumDbCase):
     def test_revoke_takes_back_manual_premium_only(self):
         from scripts import grant_premium
         ident = PREFIX + "user"
-        self.buy("premium_week")                             # to'langan 7 kun
+        self.pay("premium_week")                             # to'langan 7 kun
         self._main(grant_premium, [ident, "--plan", "month", "--note", PREFIX + "xato", "--yes"])
         self.assertEqual(len(self.premium_rows()), 2)
         code, out = self._main(grant_premium, [ident, "--revoke", "--note", PREFIX + "qaytarish"])
