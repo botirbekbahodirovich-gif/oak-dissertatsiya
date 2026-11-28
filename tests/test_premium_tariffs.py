@@ -718,6 +718,56 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(db.ran("INSERT"), [])
 
+    ROWS = [(31, "month", datetime.datetime(2027, 1, 4), None),
+            (32, "week", datetime.datetime(2027, 1, 11), 9)]
+
+    def test_revoke_dry_run_shows_the_change_and_writes_nothing(self):
+        from scripts import grant_premium
+        rules = [("FROM users WHERE", [(7, "tester")]), ("SELECT id, plan, valid_until", self.ROWS)]
+        code, db, out = self._run(grant_premium, ["tester", "--revoke", "--note", "xato"], rules)
+        self.assertEqual(code, 0)
+        self.assertIn("O'CHIRILADI: qator id=31", out)
+        self.assertIn("QOLADI:      qator id=32", out)
+        self.assertIn("keyin: Premium 2027-01-11", out)
+        self.assertIn("DRY RUN", out)
+        self.assertEqual(db.ran("DELETE") + db.ran("INSERT") + db.ran("UPDATE"), [])
+        self.assertEqual(db.commits, 0)
+
+    def test_revoke_deletes_only_unpaid_rows_and_logs_it(self):
+        from scripts import grant_premium
+        rules = [("FROM users WHERE", [(7, "tester")]), ("SELECT id, plan, valid_until", self.ROWS),
+                 ("DELETE FROM user_entitlements", [self.ROWS[0][:3]])]
+        code, db, out = self._run(
+            grant_premium, ["tester", "--revoke", "--note", "xato odam", "--yes"], rules)
+        self.assertEqual(code, 0)
+        self.assertEqual(db.commits, 1)
+        (sql,) = db.ran("DELETE")
+        self.assertIn("source_payment_id IS NULL", sql)
+        self.assertIn("entitlement = 'premium'", sql)
+        self.assertIn("valid_until > NOW()", sql)
+        log = [p for s, p in db.sql if "INSERT INTO payments_log" in s][0]
+        self.assertEqual(log[2], "manual_revoke")
+        self.assertIn("id=31", log[3])
+        self.assertIn("note=xato odam", log[3])
+        self.assertEqual(db.ran("UPDATE users") + db.ran("FROM payments "), [])
+
+    def test_revoke_with_nothing_to_take_back(self):
+        from scripts import grant_premium
+        rules = [("FROM users WHERE", [(7, "tester")]), ("SELECT id, plan, valid_until", [self.ROWS[1]])]
+        code, db, out = self._run(grant_premium, ["tester", "--revoke", "--note", "x", "--yes"], rules)
+        self.assertEqual(code, 1)
+        self.assertEqual(db.ran("DELETE"), [])
+        self.assertEqual(db.commits, 0)
+
+    def test_revoke_argument_rules(self):
+        from scripts import grant_premium
+        for argv in (["tester", "--revoke"],                                  # --note majburiy
+                     ["tester", "--revoke", "--plan", "week", "--note", "x"],
+                     ["tester", "--note", "x"],
+                     ["tester", "--revoke", "--note", "  "]):
+            with self.assertRaises(SystemExit, msg=argv), patch("sys.stderr", new_callable=io.StringIO):
+                grant_premium.main(argv)
+
     def test_demo_dry_run_writes_nothing(self):
         from scripts import create_demo_premium
         emails = [f"jury{i}@test.invalid" for i in range(5)]

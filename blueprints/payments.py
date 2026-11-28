@@ -85,6 +85,12 @@ ATMOS_TIMEOUT = 15  # soniya — tashqi so'rovlar uchun
 # Onlayn to'lov ulanmagan paytda /premium va paywall modalida ko'rsatiladigan
 # "Telegram orqali to'lash" havolasi. Bo'sh yoki https bo'lmasa — havola chiqmaydi.
 PREMIUM_CONTACT_URL = os.environ.get('PREMIUM_CONTACT_URL', '').strip()
+# Oferta va qaytarish siyosatining tahrir sanasi (YYYY-MM-DD) — deploy kuni .env ga
+# yoziladi (deploy/legal_revision_env.sh). Bo'sh yoki noto'g'ri bo'lsa sahifa
+# legal_base.html dagi umumiy sanani ko'rsatadi.
+LEGAL_REVISION_DATE = os.environ.get('LEGAL_REVISION_DATE', '').strip()
+_UZ_MONTHS = ('yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust',
+              'sentabr', 'oktabr', 'noyabr', 'dekabr')
 
 # ── Mahsulotlar: narx, muddat va nom uchun YAGONA manba ──────────────────────
 # Narxlar TIYINDA (1 so'm = 100 tiyin). MIJOZDAN SUMMA QABUL QILINMAYDI.
@@ -402,6 +408,32 @@ def log_manual_grant(cur, user_id, plan, valid_until, note=''):
                    f'note={(note or "").strip()[:300]}')
 
 
+def active_premium_rows(cur, user_id):
+    """Amaldagi Premium qatorlari: [(id, plan, valid_until, source_payment_id)]."""
+    cur.execute(
+        "SELECT id, plan, valid_until, source_payment_id FROM user_entitlements "
+        "WHERE user_id = %s AND entitlement = 'premium' AND valid_until > NOW() "
+        "ORDER BY valid_until", (user_id,))
+    return [tuple(r) for r in cur.fetchall()]
+
+
+def revoke_manual_premium(cur, user_id, note=''):
+    """Qo'lda berilgan (to'lovga bog'lanmagan) amaldagi Premium qatorlarini
+    o'chiradi va payments_log ga 'manual_revoke' yozadi. To'langan qatorlarga
+    tegmaydi — ular faqat refund orqali qaytariladi. O'chirilgan qatorlar
+    ro'yxatini qaytaradi. Commit — chaqiruvchining zimmasida."""
+    cur.execute(
+        "DELETE FROM user_entitlements WHERE user_id = %s AND entitlement = 'premium' "
+        "AND source_payment_id IS NULL AND valid_until > NOW() "
+        "RETURNING id, plan, valid_until", (user_id,))
+    gone = [tuple(r) for r in cur.fetchall()]
+    if gone:
+        rows = '; '.join(f'id={r[0]} plan={r[1]} valid_until={r[2]}' for r in gone)
+        _log_event(cur, 'manual_revoke',
+                   raw=f'user_id={user_id} rows=[{rows}] note={(note or "").strip()[:300]}')
+    return gone
+
+
 def grant_entitlement(cur, payment):
     """FAQAT tasdiqlangan to'lovdan chaqiriladi (callback/pay-get verify).
     Kredit: har bir xarid alohida qator (refund'da aynan shu qator bekor
@@ -500,6 +532,16 @@ def contact_url():
     return url if url.lower().startswith('https://') else ''
 
 
+def legal_revision():
+    """LEGAL_REVISION_DATE -> '2026-yil 1-dekabr'; sozlanmagan yoki noto'g'ri bo'lsa ''."""
+    import datetime
+    try:
+        d = datetime.date.fromisoformat(LEGAL_REVISION_DATE)
+    except ValueError:
+        return ''
+    return f'{d.year}-yil {d.day}-{_UZ_MONTHS[d.month - 1]}'
+
+
 def premium_ui():
     """Shablonlar va paywall.js uchun narx/holat (yagona manba: PRODUCTS).
     payments_bp.app_context_processor orqali har bir shablonda `premium_ui`."""
@@ -508,6 +550,7 @@ def premium_ui():
         'contact_url': contact_url(),
         'from_price': price_som('premium_week'),
         'prices': {code: p['price'] // 100 for code, p in PRODUCTS.items()},
+        'legal_revision': legal_revision(),
     }
 
 

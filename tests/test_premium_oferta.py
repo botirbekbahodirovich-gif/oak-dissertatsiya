@@ -42,6 +42,19 @@ class OfertaTests(unittest.TestCase):
         for gone in ("29 000 so'm", "eksport", "CSV", "cheksiz AI mavzu tahlili"):  # oferta
             self.assertNotIn(gone, html, msg=gone)
 
+    def test_revision_date_comes_from_the_deploy_setting(self):
+        from unittest.mock import patch
+        from blueprints import payments
+        for path in ("/oferta", "/tolovni-qaytarish"):
+            with patch.object(payments, "LEGAL_REVISION_DATE", "2026-12-01"):
+                html = self.client.get(path).get_data(as_text=True)
+            self.assertIn("Oxirgi yangilanish: 2026-yil 1-dekabr", html, msg=path)
+            self.assertNotIn("17-iyul", html, msg=path)
+            for bad in ("", "01.12.2026", "2026-13-40"):
+                with patch.object(payments, "LEGAL_REVISION_DATE", bad):
+                    html = self.client.get(path).get_data(as_text=True)
+                self.assertIn("Oxirgi yangilanish: 2026-yil 17-iyul", html, msg=(path, bad))
+
     def test_refund_rule_is_the_same_for_every_tariff(self):
         r = self.client.get("/tolovni-qaytarish")
         self.assertEqual(r.status_code, 200)

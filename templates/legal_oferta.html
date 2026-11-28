@@ -4,6 +4,9 @@
 
 {% block legal_title %}Ommaviy oferta{% endblock %}
 
+{# Tahrir sanasi deploy kuni .env dagi LEGAL_REVISION_DATE dan; yo'q bo'lsa umumiy sana. #}
+{% block legal_updated %}{{ premium_ui.legal_revision or super() }}{% endblock %}
+
 {% block legal_body %}
 <h2>1. Umumiy qoidalar</h2>
 <p>Ushbu hujjat O'zbekiston Respublikasi Fuqarolik kodeksining 367–375-moddalariga muvofiq ommaviy oferta (keyingi o'rinlarda — «Oferta») hisoblanadi va <strong>olimlar.uz</strong> internet-platformasi (keyingi o'rinlarda — «Platforma») orqali raqamli xizmatlar ko'rsatish shartlarini belgilaydi.</p>

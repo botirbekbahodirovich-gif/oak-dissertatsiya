@@ -8,8 +8,16 @@ payments row, no users.is_premium.
   python scripts/grant_premium.py someone@example.com --plan month --note "Telegram orqali to'lov, 02.12"
   python scripts/grant_premium.py tg_123456 --plan week --note "..." --yes
 
+  python scripts/grant_premium.py someone@example.com --revoke --note "xato odamga berilgan"
+  python scripts/grant_premium.py someone@example.com --revoke --note "..." --yes
+
 Default is a dry run: it shows the account and the resulting expiry date and
 writes nothing. --yes writes.
+
+--revoke takes back Premium that was given by hand: it deletes the user's
+unexpired Premium rows that are not tied to a payment (this script and
+create_demo_premium.py write such rows) and adds a 'manual_revoke' line to
+payments_log. Paid rows are never touched — those go through a refund.
 """
 import argparse
 import os
@@ -39,18 +47,67 @@ def current_until(cur, user_id):
     return cur.fetchone()[0]
 
 
+def revoke(args, payments, get_connection):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            payments._ensure_schema(cur)
+            user = find_user(cur, args.user)
+            if user is None:
+                print(f"topilmadi: '{args.user}'")
+                conn.rollback()
+                return 1
+            user_id, username = user
+            rows = payments.active_premium_rows(cur, user_id)
+            manual = [r for r in rows if r[3] is None]
+            paid = [r for r in rows if r[3] is not None]
+            print(f"hisob: id={user_id} username={username}")
+            print(f"hozirgi Premium: {max(r[2] for r in rows) if rows else 'yo`q'}")
+            for r in manual:
+                print(f"  O'CHIRILADI: qator id={r[0]} tarif={r[1]} muddat={r[2]} (qo'lda berilgan)")
+            for r in paid:
+                print(f"  QOLADI:      qator id={r[0]} tarif={r[1]} muddat={r[2]} (to'lov #{r[3]})")
+            if not manual:
+                print("qo'lda berilgan amaldagi Premium yo'q — o'zgartiradigan narsa yo'q")
+                conn.rollback()
+                return 1
+            after = max(r[2] for r in paid) if paid else None
+            print("keyin: " + (f"Premium {after} gacha (to'langan)" if after else "Premium yo'q"))
+            if not args.yes:
+                conn.rollback()
+                print("DRY RUN — hech narsa yozilmadi. Yozish uchun: --yes")
+                return 0
+            gone = payments.revoke_manual_premium(cur, user_id, args.note)
+        conn.commit()
+        print(f"YOZILDI: {len(gone)} ta qator o'chirildi; payments_log: manual_revoke")
+        return 0
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("user", help="e-mail or username")
-    parser.add_argument("--plan", required=True, choices=("week", "month", "year"))
+    parser.add_argument("--plan", choices=("week", "month", "year"))
+    parser.add_argument("--revoke", action="store_true",
+                        help="take back Premium given by hand (rows not tied to a payment)")
     parser.add_argument("--note", required=True, help="why (kept in payments_log)")
     parser.add_argument("--yes", action="store_true", help="write (default is a dry run)")
     args = parser.parse_args(argv)
     if not args.note.strip():
         parser.error("--note bo'sh bo'lmasligi kerak")
+    if args.revoke and args.plan:
+        parser.error("--revoke bilan --plan birga berilmaydi")
+    if not args.revoke and not args.plan:
+        parser.error("--plan yoki --revoke kerak")
 
     from blueprints import payments
     from data import get_connection
+    if args.revoke:
+        return revoke(args, payments, get_connection)
     days = payments.PRODUCTS[payments.PREMIUM_PLANS[args.plan]['product']]['days']
 
     conn = get_connection()

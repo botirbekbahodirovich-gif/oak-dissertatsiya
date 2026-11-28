@@ -381,6 +381,29 @@ class ScriptAndMigrationTests(PremiumDbCase):
         self.assertEqual(logs, 2)
         self.assertEqual(self.q("SELECT COUNT(*) FROM payments WHERE user_id = %s", (self.uid,))[0][0], 0)
 
+    def test_revoke_takes_back_manual_premium_only(self):
+        from scripts import grant_premium
+        ident = PREFIX + "user"
+        self.buy("premium_week")                             # to'langan 7 kun
+        self._main(grant_premium, [ident, "--plan", "month", "--note", PREFIX + "xato", "--yes"])
+        self.assertEqual(len(self.premium_rows()), 2)
+        code, out = self._main(grant_premium, [ident, "--revoke", "--note", PREFIX + "qaytarish"])
+        self.assertEqual(code, 0)
+        self.assertIn("DRY RUN", out)
+        self.assertEqual(len(self.premium_rows()), 2, "dry run yozmasligi kerak")
+        code, out = self._main(grant_premium, [ident, "--revoke", "--note", PREFIX + "qaytarish", "--yes"])
+        self.assertEqual(code, 0)
+        (plan, until, source), = self.premium_rows()
+        self.assertEqual(plan, "week")
+        self.assertIsNotNone(source)
+        self.assertEqual(self.payments.premium_plan(self.uid), "week")
+        logs = self.q("SELECT COUNT(*) FROM payments_log WHERE event = 'manual_revoke' AND raw LIKE %s",
+                      (f"%user_id={self.uid} %",))[0][0]
+        self.assertEqual(logs, 1)
+        code, out = self._main(grant_premium, [ident, "--revoke", "--note", PREFIX + "yana", "--yes"])
+        self.assertEqual(code, 1, "ikkinchi marta o'chiradigan narsa yo'q")
+        self.assertEqual(len(self.premium_rows()), 1)
+
     def test_demo_accounts_script(self):
         from scripts import create_demo_premium
         emails = [f"{PREFIX}jury{i}@test.invalid" for i in range(5)]

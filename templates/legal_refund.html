@@ -4,6 +4,9 @@
 
 {% block legal_title %}To'lovni qaytarish siyosati{% endblock %}
 
+{# Tahrir sanasi deploy kuni .env dagi LEGAL_REVISION_DATE dan; yo'q bo'lsa umumiy sana. #}
+{% block legal_updated %}{{ premium_ui.legal_revision or super() }}{% endblock %}
+
 {% block legal_body %}
 <h2>1. Umumiy qoidalar</h2>
 <p>Ushbu siyosat <strong>olimlar.uz</strong> platformasida ATMOS to'lov xizmati orqali to'langan raqamli xizmatlar uchun to'lovlarni qaytarish shartlarini belgilaydi va <a href="/oferta">Ommaviy oferta</a>ning ajralmas qismi hisoblanadi.</p>
