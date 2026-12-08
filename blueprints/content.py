@@ -10,6 +10,7 @@ each view (auth.py / cabinet.py pattern) to avoid circular imports.
 from flask import Blueprint, render_template, request, abort
 from flask_login import current_user
 
+from utils.dissertation_stats import DEGREE_SQL, YEAR_SQL
 from utils.olim_photos import matched_photo_url
 
 content_bp = Blueprint('content', __name__)
@@ -370,12 +371,13 @@ def university_profile(name):
                         cur, canonical_name or term, uid_)
                 except Exception:
                     pass
+                where = f"d.merged_into_id IS NULL AND ({where})"
                 cur.execute(f"""
                     SELECT COUNT(*),
-                           SUM(CASE WHEN daraja ILIKE '%%PhD%%' OR daraja ILIKE '%%фан%%' THEN 1 ELSE 0 END),
-                           SUM(CASE WHEN daraja ILIKE '%%DSc%%' OR daraja ILIKE '%%док%%' THEN 1 ELSE 0 END),
+                           COUNT(*) FILTER (WHERE ({DEGREE_SQL}) = 'PhD'),
+                           COUNT(*) FILTER (WHERE ({DEGREE_SQL}) = 'DSc'),
                            COUNT(DISTINCT olim), COUNT(DISTINCT ixtisoslik), COUNT(DISTINCT ilmiy_rahbar)
-                    FROM dissertations WHERE {where}
+                    FROM dissertations d WHERE {where}
                 """, params)
                 r = cur.fetchone()
                 if r:
@@ -383,33 +385,33 @@ def university_profile(name):
                              'olimlar': r[3] or 0, 'ixtisosliklar': r[4] or 0, 'rahbarlar': r[5] or 0}
                 cur.execute(f"""
                     SELECT TRIM(olim), COUNT(*) cnt, MAX(daraja)
-                    FROM dissertations WHERE {where} AND olim IS NOT NULL AND TRIM(olim) <> ''
+                    FROM dissertations d WHERE {where} AND olim IS NOT NULL AND TRIM(olim) <> ''
                     GROUP BY TRIM(olim) ORDER BY cnt DESC LIMIT 24
                 """, params)
                 top_olimlar = [{'name': x[0], 'display': clean_olim_name(x[0]), 'count': x[1],
                                 'daraja': x[2] or '', 'photo_url': matched_photo_url(x[0]) or ''} for x in cur.fetchall()]
                 cur.execute(f"""
                     SELECT TRIM(ilmiy_rahbar), COUNT(*) cnt
-                    FROM dissertations WHERE {where} AND ilmiy_rahbar IS NOT NULL AND TRIM(ilmiy_rahbar) <> ''
+                    FROM dissertations d WHERE {where} AND ilmiy_rahbar IS NOT NULL AND TRIM(ilmiy_rahbar) <> ''
                     GROUP BY TRIM(ilmiy_rahbar) ORDER BY cnt DESC LIMIT 10
                 """, params)
                 top_rahbarlar = [{'name': x[0], 'display': clean_olim_name(x[0]), 'count': x[1],
                                   'photo_url': matched_photo_url(x[0]) or ''} for x in cur.fetchall()]
                 cur.execute(f"""
-                    SELECT id, olim, mavzu, daraja, sana FROM dissertations WHERE {where}
+                    SELECT id, olim, mavzu, daraja, sana FROM dissertations d WHERE {where}
                     ORDER BY id DESC LIMIT 30
                 """, params)
                 recent = [{'id': x[0], 'olim': x[1] or '', 'display': clean_olim_name(x[1] or ''),
                            'mavzu': x[2] or '', 'daraja': x[3] or '', 'sana': x[4] or ''}
                           for x in cur.fetchall()]
                 cur.execute(f"""
-                    SELECT substring(sana from '(19|20)[0-9][0-9]') AS yr, COUNT(*)
-                    FROM dissertations WHERE {where} AND sana ~ '(19|20)[0-9][0-9]'
+                    SELECT {YEAR_SQL} AS yr, COUNT(*)
+                    FROM dissertations d WHERE {where} AND sana ~ '(19|20)[0-9][0-9]'
                     GROUP BY yr ORDER BY yr
                 """, params)
                 by_year = [{'year': x[0], 'count': x[1]} for x in cur.fetchall() if x[0]]
                 cur.execute(f"""
-                    SELECT TRIM(ixtisoslik), COUNT(*) cnt FROM dissertations
+                    SELECT TRIM(ixtisoslik), COUNT(*) cnt FROM dissertations d
                     WHERE {where} AND ixtisoslik IS NOT NULL AND TRIM(ixtisoslik) <> ''
                     GROUP BY TRIM(ixtisoslik) ORDER BY cnt DESC LIMIT 30
                 """, params)
@@ -462,7 +464,10 @@ def university_profile(name):
         if not uni.get('id'):
             uni['latin_name'] = im_info['latin_name']
         uni['im_category'] = im_info['category']
-        if not uni.get('region'):
+        if im_info['region']:
+            if uni.get('region') and uni['region'] != im_info['region']:
+                city, region = detect_uni_city_region(term)
+                uni['city'] = city if region == im_info['region'] else ''
             uni['region'] = im_info['region']
     stats['years'] = (by_year[0]['year'] + ' – ' + by_year[-1]['year']) if len(by_year) > 1 \
         else (by_year[0]['year'] if by_year else '')

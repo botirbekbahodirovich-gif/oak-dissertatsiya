@@ -13,6 +13,7 @@ GROQ_API_KEY = os.environ.get('GROQ_API_KEY')
 OAK_API_KEY  = os.environ.get('OAK_API_KEY', '')
 from flask import (Blueprint, current_app, jsonify, request, send_file,
                    render_template, abort, redirect, Response)
+from utils.dissertation_stats import YEAR_SQL as _YEAR_EXPR
 from flask_login import login_required
 from extensions import cache
 from security import log_exception
@@ -281,7 +282,7 @@ def _build_filter_clause(search, daraja, muassasa, ixtisoslik,
     ilmiy_kengash= (ilmiy_kengash or '').strip()
     sana_yil     = (sana_yil     or '').strip()
     scope        = (scope        or 'all').strip()
-    clauses = []
+    clauses = ['d.merged_into_id IS NULL']
     params  = []
     if search and len(search) >= 2:
         # Pre-lowercase both variants so GIN trigram index on LOWER(TRIM(field)) is used
@@ -375,7 +376,7 @@ def load_data():
         'SELECT id, oak_id, sana AS "Sana", daraja AS "Daraja", olim AS "Olim", '
         'mavzu AS "Mavzu", ixtisoslik AS "Ixtisoslik", muassasa AS "Muassasa", '
         'ilmiy_rahbar AS "Ilmiy_rahbar", link AS "Link" '
-        'FROM dissertations ORDER BY id'
+        'FROM dissertations WHERE merged_into_id IS NULL ORDER BY id'
     )
     return _query_rows(sql)
 
@@ -384,7 +385,7 @@ def count_dissertations(search, daraja, muassasa, ixtisoslik,
                         fan_tarmoqi='', ilmiy_kengash='', sana_yil='', scope='all', gender=''):
     clause, params = _build_filter_clause(
         search, daraja, muassasa, ixtisoslik, fan_tarmoqi, ilmiy_kengash, sana_yil, scope, gender)
-    sql = 'SELECT COUNT(*) FROM dissertations' + clause
+    sql = 'SELECT COUNT(*) FROM dissertations d' + clause
     return _query_scalar(sql, params) or 0
 
 
@@ -447,7 +448,7 @@ def _all_individual_ixtisoslik(cache_key):
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT DISTINCT ixtisoslik FROM dissertations "
-                    "WHERE ixtisoslik IS NOT NULL AND TRIM(ixtisoslik) <> ''")
+                    "WHERE merged_into_id IS NULL AND ixtisoslik IS NOT NULL AND TRIM(ixtisoslik) <> ''")
                 for (val,) in cur.fetchall():
                     for c in split_ixtisoslik(val):
                         codes.add(c)
@@ -496,7 +497,7 @@ def _distinct_values(column, limit=None):
     limit_clause = "" if (column == "ixtisoslik" or not lim) else f" LIMIT {int(lim)}"
     sql = (
         f"SELECT DISTINCT TRIM({column}) AS val FROM dissertations "
-        f"WHERE {column} IS NOT NULL AND TRIM({column}) <> '' "
+        f"WHERE merged_into_id IS NULL AND {column} IS NOT NULL AND TRIM({column}) <> '' "
         f"ORDER BY val{limit_clause}"
     )
     conn = get_connection()
@@ -510,10 +511,10 @@ def _distinct_values(column, limit=None):
 
 def _distinct_years():
     # Extract a 4-digit year from anywhere in the (free-form text) sana value.
-    sql = r"""
-        SELECT DISTINCT (regexp_match(TRIM(sana), '(19|20)\d{2}'))[1] AS yr
-        FROM dissertations
-        WHERE sana IS NOT NULL AND TRIM(sana) ~ '(19|20)\d{2}'
+    sql = f"""
+        SELECT DISTINCT {_YEAR_EXPR} AS yr
+        FROM dissertations d
+        WHERE d.merged_into_id IS NULL AND {_YEAR_EXPR} IS NOT NULL
         ORDER BY yr DESC
     """
     conn = get_connection()
@@ -539,7 +540,7 @@ def get_dissertation_by_id(dissertation_id):
 def get_dissertation_detail_by_id(dissertation_id):
     sql = '''
         SELECT
-            id,
+            id, merged_into_id,
             sana AS "Sana", daraja AS "Daraja", olim AS "Olim",
             mavzu AS "Mavzu", ixtisoslik AS "Ixtisoslik", muassasa AS "Muassasa",
             ilmiy_rahbar AS "Ilmiy_rahbar", link AS "Link",
@@ -583,7 +584,7 @@ def get_dissertations_by_field(field_name, field_value):
         'SELECT id, oak_id, sana AS "Sana", daraja AS "Daraja", olim AS "Olim", '
         'mavzu AS "Mavzu", ixtisoslik AS "Ixtisoslik", muassasa AS "Muassasa", '
         'ilmiy_rahbar AS "Ilmiy_rahbar", link AS "Link" '
-        f'FROM dissertations WHERE TRIM({column}) = TRIM(%s) ORDER BY id DESC'
+        f'FROM dissertations WHERE merged_into_id IS NULL AND TRIM({column}) = TRIM(%s) ORDER BY id DESC'
     )
     return _query_rows(sql, (field_value,))
 
@@ -652,7 +653,7 @@ def _data_cache_key():
     auth = 'u' if getattr(current_user, 'is_authenticated', False) else 'g'
     a = request.args
     return (
-        f"data_{auth}_{a.get('page',1)}_{a.get('per_page',25)}"
+        f"data_v2_{auth}_{a.get('page',1)}_{a.get('per_page',25)}"
         f"_{a.get('search','')}_{a.get('daraja','')}_{a.get('muassasa','')}_{a.get('ixtisoslik','')}"
         f"_{a.get('fan_tarmoqi','')}_{a.get('ilmiy_kengash','')}_{a.get('sana_yil','')}"
         f"_{a.get('scope','all')}_{a.get('gender','')}"
@@ -727,7 +728,7 @@ def dissertatsiyalar_page():
 
 
 @data_bp.route('/filters')
-@cache.cached(timeout=600, key_prefix='filters')
+@cache.cached(timeout=600, key_prefix='filters_v2')
 def filters():
     return jsonify({
         "daraja":        ['PhD', 'DSc'],
@@ -747,8 +748,6 @@ def filters():
 # ═════════════════════════════════════════════════════════════════════════
 
 _bookmarks_ready = False
-
-_YEAR_EXPR = r"(regexp_match(TRIM(d.sana), '(19|20)\d{2}'))[1]"
 
 
 def _ensure_dashboard_schema(cur):
@@ -1196,7 +1195,7 @@ _FULL_DISS_COLUMNS = '''
 
 def _query_full_diss(where_sql, params, order='sana DESC'):
     """Return dissertation rows with all detail fields (no normalize_row stripping)."""
-    sql = f"SELECT {_FULL_DISS_COLUMNS} FROM dissertations WHERE {where_sql} ORDER BY {order}"
+    sql = f"SELECT {_FULL_DISS_COLUMNS} FROM dissertations WHERE merged_into_id IS NULL AND ({where_sql}) ORDER BY {order}"
     conn = get_connection()
     try:
         with conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor) as cur:
@@ -1624,7 +1623,7 @@ def get_ixtisoslik_saturation(ixtisoslik_code):
         return cached
     try:
         count = _query_scalar(
-            "SELECT COUNT(*) FROM dissertations WHERE ixtisoslik ILIKE %s",
+            "SELECT COUNT(*) FROM dissertations WHERE merged_into_id IS NULL AND ixtisoslik ILIKE %s",
             (f"%{code}%",)
         ) or 0
     except Exception:
@@ -1644,6 +1643,8 @@ def dissertation(id):
     row = get_dissertation_detail_by_id(id)
     if not row:
         abort(404)
+    if row.get('merged_into_id'):
+        return redirect(f"/dissertation/{int(row['merged_into_id'])}", code=301)
     row['Olim_short'] = clean_olim_name(row.get('Olim', ''))
     row['display_author'] = get_display_author(row)
     missing_author = not (row.get('Olim') or '').strip()
@@ -2076,10 +2077,9 @@ def network_graph():
     ego_id = request.args.get('ego', type=int)
     limit = min(int(request.args.get('limit') or 2000), 5000)
 
-    where = ["olim IS NOT NULL AND TRIM(olim) <> ''",
+    where = ["d.merged_into_id IS NULL", "olim IS NOT NULL AND TRIM(olim) <> ''",
              "ilmiy_rahbar IS NOT NULL AND TRIM(ilmiy_rahbar) <> ''",
-             "substring(sana from '(19|20)[0-9][0-9]') IS NOT NULL",
-             "substring(sana from '(19|20)[0-9][0-9]')::int BETWEEN %s AND %s"]
+             f"({_YEAR_EXPR})::int BETWEEN %s AND %s"]
     params = [year_from, year_to]
     if spec:
         where.append("ixtisoslik LIKE %s")
@@ -2101,8 +2101,8 @@ def network_graph():
 
             cur.execute(
                 "SELECT TRIM(olim), TRIM(ilmiy_rahbar), TRIM(COALESCE(muassasa,'')), "
-                "substring(sana from '(19|20)[0-9][0-9]')::int AS yr "
-                "FROM dissertations WHERE " + " AND ".join(where) +
+                f"({_YEAR_EXPR})::int AS yr "
+                "FROM dissertations d WHERE " + " AND ".join(where) +
                 " LIMIT %s", tuple(params) + (limit,))
             rows = cur.fetchall()
     except Exception as e:
