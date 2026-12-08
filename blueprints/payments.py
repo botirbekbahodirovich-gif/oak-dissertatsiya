@@ -1,11 +1,19 @@
 """ATMOS to'lov moduli — payments_bp (kartadan to'lov: UzCard/Humo).
 
-Mahsulotlar va narxlar FAQAT shu yerda (server tomonida) — mijoz faqat
-product_code yuboradi:
-  topic_analysis_1   5 000 so'm — 1 ta AI mavzu tahlili krediti
-  csv_export_1      10 000 so'm — 1 ta to'liq CSV eksport (5 000 qatorgacha)
-  premium_month     29 000 so'm — Premium 30 kun
-  premium_year     249 000 so'm — Premium 365 kun
+Mahsulotlar, narxlar va muddatlar FAQAT shu yerda — PRODUCTS jadvalida
+(server tomonida). Mijoz faqat product_code yuboradi; shablonlar, paywall
+modali va oferta narxni shu jadvaldan o'qiydi (premium_ui(), price_som()):
+  premium_week               15 000 so'm — Premium 7 kun
+  premium_month              49 000 so'm — Premium 30 kun
+  premium_year              249 000 so'm — Premium 365 kun
+  topic_analysis_1           10 000 so'm — 1 ta AI mavzu tahlili krediti
+  topic_analysis_1_premium    5 000 so'm — xuddi shu kredit, faqat amaldagi
+                                           Premium egasiga (tarif limitidan keyin)
+  csv_export_1               SOTUVDA EMAS (eksport funksiyasi yo'q); eski
+                             to'lovlar nomi uchun jadvalda qoladi
+
+Premium FAQAT amaldagi muddat bilan beriladi: user_entitlements.valid_until
+> NOW(). users.is_premium ustuni endi o'qilmaydi ham, yozilmaydi ham.
 
 ATMOS oqimi (docs.atmos.uz, "Merchant API" + "Платежная страница"):
   1) POST {ATMOS_API_BASE}/token — Basic(consumer_key:consumer_secret),
@@ -26,7 +34,19 @@ ATMOS oqimi (docs.atmos.uz, "Merchant API" + "Платежная страниц�
 
 Boshqa modullarga eksport qilinadigan yagona haqiqat manbai:
   user_has_premium(user_id)            — barcha paywall'lar shu orqali
+  premium_plan(user_id)                — amaldagi tarif: week/month/year/None
   consume_credit(user_id, entitlement) — atomik kredit yechish (race-safe)
+  grant_premium(cur, user_id, plan)    — muddatli Premium qatori (to'lov,
+                                         scripts/grant_premium.py, demo)
+
+To'lov xizmati holati:
+  kalitlar sozlangan            → haqiqiy ATMOS;
+  kalitlar yo'q, TEST_MODE yo'q → to'lov O'CHIQ: /api/pay/create 503, callback
+                                  va /api/pay/status hech kimga hech narsa bermaydi;
+  kalitlar yo'q, TEST_MODE bor  → lokal SIMULYATSIYA (callback tekshiruvsiz
+                                  "to'laydi") — faqat sinov uchun; modul
+                                  yuklanganda va har bir simulyatsiya to'lovida
+                                  WARNING darajasida logga yoziladi.
 
 Sxema — migrations/ (add_payments.sql, 000), scripts/migrate.py orqali.
 Kartaning hech qanday rekviziti bizning serverga kelmaydi (redirect modeli).
@@ -62,27 +82,71 @@ ATMOS_CHECKOUT_BASE = os.environ.get(
     'https://test-checkout.pays.uz' if ATMOS_TEST_MODE else 'https://checkout.pays.uz'
 ).rstrip('/')
 ATMOS_TIMEOUT = 15  # soniya — tashqi so'rovlar uchun
+# Onlayn to'lov ulanmagan paytda /premium va paywall modalida ko'rsatiladigan
+# "Telegram orqali to'lash" havolasi. Bo'sh yoki https bo'lmasa — havola chiqmaydi.
+PREMIUM_CONTACT_URL = os.environ.get('PREMIUM_CONTACT_URL', '').strip()
+# Oferta va qaytarish siyosatining tahrir sanasi (YYYY-MM-DD) — deploy kuni .env ga
+# yoziladi (deploy/legal_revision_env.sh). Bo'sh yoki noto'g'ri bo'lsa sahifa
+# legal_base.html dagi umumiy sanani ko'rsatadi.
+LEGAL_REVISION_DATE = os.environ.get('LEGAL_REVISION_DATE', '').strip()
+_UZ_MONTHS = ('yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust',
+              'sentabr', 'oktabr', 'noyabr', 'dekabr')
 
+# ── Mahsulotlar: narx, muddat va nom uchun YAGONA manba ──────────────────────
 # Narxlar TIYINDA (1 so'm = 100 tiyin). MIJOZDAN SUMMA QABUL QILINMAYDI.
-PRICES = {
-    'topic_analysis_1': 500_000,      # 5 000 so'm
-    'csv_export_1': 1_000_000,        # 10 000 so'm
-    'premium_month': 2_900_000,       # 29 000 so'm
-    'premium_year': 24_900_000,       # 249 000 so'm
+#   premium:  days — muddat (kun), plan — tarif kaliti (PREMIUM_PLANS);
+#   kredit:   entitlement + credits;
+#   on_sale=False      — /api/pay/create rad etadi (tarix uchun jadvalda qoladi);
+#   premium_only=True  — faqat amaldagi Premium egasi sotib oladi.
+PRODUCTS = {
+    'premium_week': {
+        'price': 1_500_000, 'label': 'Premium obuna — 1 hafta',
+        'entitlement': 'premium', 'days': 7, 'plan': 'week', 'on_sale': True},
+    'premium_month': {
+        'price': 4_900_000, 'label': 'Premium obuna — 1 oy',
+        'entitlement': 'premium', 'days': 30, 'plan': 'month', 'on_sale': True},
+    'premium_year': {
+        'price': 24_900_000, 'label': 'Premium obuna — 1 yil',
+        'entitlement': 'premium', 'days': 365, 'plan': 'year', 'on_sale': True},
+    'topic_analysis_1': {
+        'price': 1_000_000, 'label': 'AI mavzu tahlili (1 marta)',
+        'entitlement': 'topic_analysis_credit', 'credits': 1, 'on_sale': True},
+    'topic_analysis_1_premium': {
+        'price': 500_000, 'label': 'AI mavzu tahlili (1 marta, Premium narxi)',
+        'entitlement': 'topic_analysis_credit', 'credits': 1, 'on_sale': True,
+        'premium_only': True},
+    'csv_export_1': {
+        'price': 1_000_000, 'label': "To'liq CSV eksport (1 marta)",
+        'entitlement': 'csv_export_credit', 'credits': 1, 'on_sale': False},
 }
-PRODUCT_LABELS = {
-    'topic_analysis_1': 'AI mavzu tahlili (1 marta)',
-    'csv_export_1': "To'liq CSV eksport (1 marta)",
-    'premium_month': 'Premium obuna — 1 oy',
-    'premium_year': 'Premium obuna — 1 yil',
+# Tarif → mahsulot va AI mavzu tahlili limiti. window: 'week' — oxirgi 7 kun,
+# 'month' — kalendar oy (bepul tarifdagi "oyiga 1 ta" bilan bir xil hisob).
+PREMIUM_PLANS = {
+    'week': {'product': 'premium_week', 'label': 'Haftalik', 'period': 'hafta',
+             'analysis_limit': 10, 'analysis_window': 'week'},
+    'month': {'product': 'premium_month', 'label': 'Oylik', 'period': 'oy',
+              'analysis_limit': 30, 'analysis_window': 'month'},
+    'year': {'product': 'premium_year', 'label': 'Yillik', 'period': 'yil',
+             'analysis_limit': 30, 'analysis_window': 'month'},
 }
+DEFAULT_PLAN = 'month'   # plan ustuni bo'sh (eski) qatorlar uchun
+
+# Hosila lug'atlar — mos kelmay qolmasligi uchun PRODUCTS dan quriladi.
+PRICES = {code: p['price'] for code, p in PRODUCTS.items()}
+PRODUCT_LABELS = {code: p['label'] for code, p in PRODUCTS.items()}
 # product_code → (entitlement, kredit soni yoki premium kunlari)
-PRODUCT_GRANTS = {
-    'topic_analysis_1': ('topic_analysis_credit', 1),
-    'csv_export_1': ('csv_export_credit', 1),
-    'premium_month': ('premium', 30),
-    'premium_year': ('premium', 365),
-}
+PRODUCT_GRANTS = {code: (p['entitlement'], p.get('days') or p.get('credits'))
+                  for code, p in PRODUCTS.items()}
+
+
+def price_som(product_code):
+    """Mahsulot narxi so'mda (butun son)."""
+    return PRODUCTS[product_code]['price'] // 100
+
+
+def fmt_som(amount):
+    """15000 → '15 000' (shablon va xabar matnlari uchun)."""
+    return f'{int(amount):,}'.replace(',', ' ')
 STATUS_LABELS = {
     'created': 'Yaratildi', 'pending': 'Kutilmoqda', 'paid': "To'landi",
     'failed': 'Muvaffaqiyatsiz', 'cancelled': 'Bekor qilindi',
@@ -120,10 +184,15 @@ def _scalar(row):
     return row[0]
 
 
-def user_has_premium(user_id, cur=None):
-    """users.is_premium YOKI amaldagi premium entitlement (valid_until > NOW())."""
+def premium_plan(user_id, cur=None):
+    """Amaldagi Premium tarifi: 'week' / 'month' / 'year', Premium yo'q bo'lsa None.
+
+    Premium FAQAT amaldagi muddat bilan beriladi (valid_until > NOW());
+    users.is_premium bu yerda qatnashmaydi — muddati o'tgan obuna hech narsa
+    bermaydi. Bir nechta qator ustma-ust qo'shilgan bo'lsa, hozir amalda
+    bo'lgani — eng erta tugaydigani (keyingilari uning ustiga qo'shilgan)."""
     if not user_id:
-        return False
+        return None
     own = cur is None
     conn = None
     try:
@@ -132,26 +201,32 @@ def user_has_premium(user_id, cur=None):
             cur = conn.cursor()
         cur.execute(
             """
-            SELECT COALESCE((SELECT is_premium FROM users WHERE id = %s), FALSE)
-                OR EXISTS (SELECT 1 FROM user_entitlements
-                           WHERE user_id = %s AND entitlement = 'premium'
-                             AND valid_until > NOW())
-            """, (user_id, user_id))
+            SELECT COALESCE(plan, %s) FROM user_entitlements
+             WHERE user_id = %s AND entitlement = 'premium' AND valid_until > NOW()
+             ORDER BY valid_until ASC LIMIT 1
+            """, (DEFAULT_PLAN, user_id))
         val = _scalar(cur.fetchone())
         if own:
             conn.commit()
-        return bool(val)
+        if val is None:
+            return None
+        return val if val in PREMIUM_PLANS else DEFAULT_PLAN
     except Exception:
-        logger.exception('user_has_premium failed')
+        logger.exception('premium_plan failed')
         if own and conn:
             try:
                 conn.rollback()
             except Exception:
                 pass
-        return False
+        return None
     finally:
         if own and conn:
             conn.close()
+
+
+def user_has_premium(user_id, cur=None):
+    """Amaldagi premium entitlement bormi (valid_until > NOW()). Xatoda False."""
+    return premium_plan(user_id, cur) is not None
 
 
 def consume_credit(user_id, entitlement, cur=None):
@@ -224,45 +299,101 @@ def credits_remaining(user_id, entitlement, cur=None):
             conn.close()
 
 
+def grant_premium(cur, user_id, plan, days=None, source_payment_id=None, until=None):
+    """Muddatli Premium qatorini qo'shadi va yangi valid_until ni qaytaradi.
+
+    Muddat amaldagi obuna USTIGA qo'shiladi (hech qachon qisqartirmaydi);
+    amaldagi obuna bo'lmasa — hozirdan boshlab. `until` berilsa (demo
+    akkauntlar) aynan shu sana qo'yiladi. To'lov (grant_entitlement),
+    scripts/grant_premium.py va scripts/create_demo_premium.py shu bitta
+    funksiyadan foydalanadi. Commit — chaqiruvchining zimmasida."""
+    if plan not in PREMIUM_PLANS:
+        raise ValueError(f"noma'lum tarif: {plan}")
+    if until is not None:
+        cur.execute(
+            "INSERT INTO user_entitlements "
+            "(user_id, entitlement, valid_until, source_payment_id, plan) "
+            "VALUES (%s, 'premium', %s, %s, %s) RETURNING valid_until",
+            (user_id, until, source_payment_id, plan))
+        return _scalar(cur.fetchone())
+    if days is None:
+        days = PRODUCTS[PREMIUM_PLANS[plan]['product']]['days']
+    cur.execute(
+        "SELECT MAX(valid_until) FROM user_entitlements "
+        "WHERE user_id = %s AND entitlement = 'premium' AND valid_until > NOW()",
+        (user_id,))
+    base = _scalar(cur.fetchone())
+    if base:
+        cur.execute(
+            "INSERT INTO user_entitlements "
+            "(user_id, entitlement, valid_until, source_payment_id, plan) "
+            "VALUES (%s, 'premium', %s + make_interval(days => %s), %s, %s) "
+            "RETURNING valid_until",
+            (user_id, base, days, source_payment_id, plan))
+    else:
+        cur.execute(
+            "INSERT INTO user_entitlements "
+            "(user_id, entitlement, valid_until, source_payment_id, plan) "
+            "VALUES (%s, 'premium', NOW() + make_interval(days => %s), %s, %s) "
+            "RETURNING valid_until",
+            (user_id, days, source_payment_id, plan))
+    return _scalar(cur.fetchone())
+
+
+def log_manual_grant(cur, user_id, plan, valid_until, note=''):
+    """Qo'lda berilgan Premium (skript) — payments_log ga 'manual' yozuvi."""
+    _log_event(cur, 'manual',
+               raw=f'user_id={user_id} plan={plan} valid_until={valid_until} '
+                   f'note={(note or "").strip()[:300]}')
+
+
+def active_premium_rows(cur, user_id):
+    """Amaldagi Premium qatorlari: [(id, plan, valid_until, source_payment_id)]."""
+    cur.execute(
+        "SELECT id, plan, valid_until, source_payment_id FROM user_entitlements "
+        "WHERE user_id = %s AND entitlement = 'premium' AND valid_until > NOW() "
+        "ORDER BY valid_until", (user_id,))
+    return [tuple(r) for r in cur.fetchall()]
+
+
+def revoke_manual_premium(cur, user_id, note=''):
+    """Qo'lda berilgan (to'lovga bog'lanmagan) amaldagi Premium qatorlarini
+    o'chiradi va payments_log ga 'manual_revoke' yozadi. To'langan qatorlarga
+    tegmaydi — ular faqat refund orqali qaytariladi. O'chirilgan qatorlar
+    ro'yxatini qaytaradi. Commit — chaqiruvchining zimmasida."""
+    cur.execute(
+        "DELETE FROM user_entitlements WHERE user_id = %s AND entitlement = 'premium' "
+        "AND source_payment_id IS NULL AND valid_until > NOW() "
+        "RETURNING id, plan, valid_until", (user_id,))
+    gone = [tuple(r) for r in cur.fetchall()]
+    if gone:
+        rows = '; '.join(f'id={r[0]} plan={r[1]} valid_until={r[2]}' for r in gone)
+        _log_event(cur, 'manual_revoke',
+                   raw=f'user_id={user_id} rows=[{rows}] note={(note or "").strip()[:300]}')
+    return gone
+
+
 def grant_entitlement(cur, payment):
     """FAQAT tasdiqlangan to'lovdan chaqiriladi (callback/pay-get verify).
     Kredit: har bir xarid alohida qator (refund'da aynan shu qator bekor
-    qilinadi). Premium: amaldagi muddat USTIGA qo'shiladi (hech qachon
-    qisqartirmaydi) va users.is_premium=TRUE qilinadi."""
-    entitlement, qty = PRODUCT_GRANTS[payment['product_code']]
-    if entitlement == 'premium':
-        cur.execute(
-            "SELECT MAX(valid_until) FROM user_entitlements "
-            "WHERE user_id = %s AND entitlement = 'premium' AND valid_until > NOW()",
-            (payment['user_id'],))
-        base = _scalar(cur.fetchone())
-        if base:
-            cur.execute(
-                "INSERT INTO user_entitlements "
-                "(user_id, entitlement, valid_until, source_payment_id) "
-                "VALUES (%s, 'premium', %s + make_interval(days => %s), %s)",
-                (payment['user_id'], base, qty, payment['id']))
-        else:
-            cur.execute(
-                "INSERT INTO user_entitlements "
-                "(user_id, entitlement, valid_until, source_payment_id) "
-                "VALUES (%s, 'premium', NOW() + make_interval(days => %s), %s)",
-                (payment['user_id'], qty, payment['id']))
-        cur.execute("UPDATE users SET is_premium = TRUE WHERE id = %s",
-                    (payment['user_id'],))
+    qilinadi). Premium: amaldagi muddat USTIGA qo'shiladi (grant_premium).
+    users.is_premium yozilmaydi — Premium faqat valid_until bo'yicha."""
+    product = PRODUCTS[payment['product_code']]
+    if product['entitlement'] == 'premium':
+        grant_premium(cur, payment['user_id'], product['plan'],
+                      days=product['days'], source_payment_id=payment['id'])
     else:
         cur.execute(
             "INSERT INTO user_entitlements "
             "(user_id, entitlement, credits_remaining, source_payment_id) "
             "VALUES (%s, %s, %s, %s)",
-            (payment['user_id'], entitlement, qty, payment['id']))
+            (payment['user_id'], product['entitlement'], product['credits'],
+             payment['id']))
 
 
 def _revoke_entitlement(cur, payment):
-    """Admin refund: shu to'lovdan kelgan, hali ISHLATILMAGAN entitlementni
-    bekor qiladi. Premium bo'lsa users.is_premium qolgan aktiv entitlementlar
-    bo'yicha qayta hisoblanadi (qo'lda berilgan flag ham shu yerda o'chishi
-    mumkin — admin panelda ogohlantirilgan)."""
+    """Admin refund: shu to'lovdan kelgan entitlementni bekor qiladi — Premium
+    qatori o'chiriladi, kredit esa faqat hali ISHLATILMAGAN bo'lsa."""
     cur.execute(
         "SELECT id, entitlement, credits_remaining, valid_until "
         "FROM user_entitlements WHERE source_payment_id = %s", (payment['id'],))
@@ -270,14 +401,6 @@ def _revoke_entitlement(cur, payment):
     for ent_id, ent, credits, _valid in cur.fetchall():
         if ent == 'premium':
             cur.execute("DELETE FROM user_entitlements WHERE id = %s", (ent_id,))
-            cur.execute(
-                """
-                UPDATE users SET is_premium = EXISTS (
-                    SELECT 1 FROM user_entitlements
-                    WHERE user_id = %s AND entitlement = 'premium'
-                      AND valid_until > NOW())
-                WHERE id = %s
-                """, (payment['user_id'], payment['user_id']))
             revoked = True
         elif credits and credits > 0:
             cur.execute("DELETE FROM user_entitlements WHERE id = %s", (ent_id,))
@@ -330,6 +453,59 @@ def _atmos_configured():
     return bool(ATMOS_CONSUMER_KEY and ATMOS_CONSUMER_SECRET and ATMOS_STORE_ID)
 
 
+def _simulation_mode():
+    """Kalitlarsiz ATMOS_TEST_MODE: callback tekshiruvsiz 'to'laydi'. Faqat sinov."""
+    return bool(ATMOS_TEST_MODE and not _atmos_configured())
+
+
+def payments_enabled():
+    """Onlayn to'lov qabul qilinadimi. Kalitlar ham, TEST_MODE ham yo'q bo'lsa —
+    yo'q: xarid tugmalari o'rnida 'tez orada' yozuvi chiqadi va callback /
+    status hech kimga hech narsa bermaydi."""
+    return _atmos_configured() or _simulation_mode()
+
+
+def contact_url():
+    """PREMIUM_CONTACT_URL — faqat https havola; aks holda bo'sh satr."""
+    url = PREMIUM_CONTACT_URL
+    return url if url.lower().startswith('https://') else ''
+
+
+def legal_revision():
+    """LEGAL_REVISION_DATE -> '2026-yil 1-dekabr'; sozlanmagan yoki noto'g'ri bo'lsa ''."""
+    import datetime
+    try:
+        d = datetime.date.fromisoformat(LEGAL_REVISION_DATE)
+    except ValueError:
+        return ''
+    return f'{d.year}-yil {d.day}-{_UZ_MONTHS[d.month - 1]}'
+
+
+def premium_ui():
+    """Shablonlar va paywall.js uchun narx/holat (yagona manba: PRODUCTS).
+    payments_bp.app_context_processor orqali har bir shablonda `premium_ui`."""
+    return {
+        'payments_enabled': payments_enabled(),
+        'contact_url': contact_url(),
+        'from_price': price_som('premium_week'),
+        'prices': {code: p['price'] // 100 for code, p in PRODUCTS.items()},
+        'legal_revision': legal_revision(),
+    }
+
+
+@payments_bp.app_context_processor
+def _inject_premium_ui():
+    return {'premium_ui': premium_ui(), 'fmt_som': fmt_som}
+
+
+if ATMOS_TEST_MODE:
+    # Logda aniq ko'rinsin: bu rejimda kalitlar bo'lmasa to'lov simulyatsiya qilinadi.
+    logger.warning(
+        "ATMOS_TEST_MODE YOQILGAN (%s). Production'da bu bayroq bo'lmasligi kerak.",
+        "kalitlar yo'q — SIMULYATSIYA: callback tekshiruvsiz Premium/kredit beradi"
+        if not _atmos_configured() else "ATMOS test muhiti kalitlari bilan")
+
+
 def _checkout_url(transaction_id):
     return (f'{ATMOS_CHECKOUT_BASE}/invoice/get'
             f'?storeId={ATMOS_STORE_ID}&transactionId={transaction_id}'
@@ -340,10 +516,13 @@ def _verify_with_atmos(tx_id):
     """Server-side tasdiqlash: /merchant/pay/get — callback tanasiga yolg'iz
     ishonilmaydi. True faqat confirmed=true bo'lganda. Test rejimida ATMOS
     hisob ma'lumotlari yo'q bo'lsa (lokal simulyatsiya) o'tkazib yuboriladi."""
-    if ATMOS_TEST_MODE and not _atmos_configured():
-        logger.warning('ATMOS_TEST_MODE: pay/get tekshiruvi o\'tkazib yuborildi '
-                       '(hisob ma\'lumotlari sozlanmagan)')
+    if _simulation_mode():
+        logger.warning('ATMOS_TEST_MODE SIMULYATSIYA: pay/get tekshiruvi o\'tkazib '
+                       'yuborildi (tx=%s) — haqiqiy to\'lov EMAS', tx_id)
         return True
+    if not _atmos_configured():
+        # Kalitlar yo'q va TEST_MODE yo'q: hech narsa tasdiqlanmaydi.
+        return False
     try:
         data = _atmos_call('/merchant/pay/get',
                            {'store_id': ATMOS_STORE_ID, 'transaction_id': tx_id})
@@ -386,14 +565,21 @@ def _cb_rate_limited(ip):
 def pay_create():
     data = request.get_json(silent=True) or {}
     product_code = (data.get('product_code') or '').strip()
-    if product_code not in PRICES:
+    product = PRODUCTS.get(product_code)
+    if product is None:
         return jsonify({'error': 'invalid_product',
                         'message': "Noma'lum mahsulot"}), 400
-    if not _atmos_configured() and not ATMOS_TEST_MODE:
+    if not product.get('on_sale'):
+        return jsonify({'error': 'not_on_sale',
+                        'message': "Bu xizmat hozir sotuvda emas."}), 400
+    if not payments_enabled():
         return jsonify({'error': 'not_configured',
-                        'message': "To'lov xizmati hozircha sozlanmagan. "
-                                   "Keyinroq urinib ko'ring."}), 503
-    amount = PRICES[product_code]  # tiyin — faqat server jadvalidan
+                        'message': "Onlayn to'lov tez orada ulanadi."}), 503
+    if product.get('premium_only') and not user_has_premium(current_user.id):
+        return jsonify({'error': 'premium_only',
+                        'message': "Bu narx faqat amaldagi Premium "
+                                   "obunachilari uchun."}), 403
+    amount = product['price']  # tiyin — faqat server jadvalidan
     conn = get_connection()
     payment_id = None
     try:
@@ -407,7 +593,7 @@ def pay_create():
                        raw=f'product={product_code} amount={amount}')
         conn.commit()
 
-        if ATMOS_TEST_MODE and not _atmos_configured():
+        if _simulation_mode():
             # Lokal simulyatsiya: ATMOS'siz pending holatga o'tkazamiz —
             # callback simulyatori (test) shu tranzaksiyani "to'laydi".
             fake_tx = f'test-{payment_id}'
@@ -501,6 +687,17 @@ def atmos_callback():
             _log_event(cur, 'callback', tx_id=payload.get('transaction_id'), raw=raw)
         conn.commit()
 
+        if not payments_enabled():
+            # Kalitlar ham, TEST_MODE ham yo'q (hozirgi prod sozlamasi): imzoni
+            # ham, to'lovni ham tekshirib bo'lmaydi — hech kimga hech narsa
+            # berilmaydi. So'rov yuqorida payments_log ga yozib qo'yildi.
+            with conn.cursor() as cur:
+                _log_event(cur, 'callback_disabled',
+                           tx_id=payload.get('transaction_id'))
+            conn.commit()
+            logger.warning('ATMOS callback rad etildi: to\'lov xizmati sozlanmagan')
+            return jsonify({'status': 0, 'message': "To'lov xizmati sozlanmagan"}), 503
+
         if not _callback_sign_ok(payload):
             with conn.cursor() as cur:
                 _log_event(cur, 'callback_bad_sign',
@@ -547,11 +744,18 @@ def atmos_callback():
             conn.commit()
             return jsonify({'status': 0, 'message': 'Tasdiqlanmadi'})
 
+        simulated = _simulation_mode()
         with conn.cursor() as cur:
             granted = _mark_paid_and_grant(cur, payment)
-            _log_event(cur, 'paid' if granted else 'paid_duplicate',
+            paid_event = 'paid_simulated' if simulated else 'paid'
+            _log_event(cur, paid_event if granted else 'paid_duplicate',
                        payment_id=payment['id'], tx_id=tx_id)
         conn.commit()
+        if simulated and granted:
+            logger.warning(
+                'ATMOS_TEST_MODE SIMULYATSIYA: payment_id=%s (%s) haqiqiy to\'lovsiz '
+                '"to\'landi" deb belgilandi va huquq berildi',
+                payment['id'], payment['product_code'])
         return jsonify({'status': 1, 'message': 'Muvaffaqiyatli'})
     except Exception:
         logger.exception('atmos_callback failed')
@@ -598,8 +802,11 @@ def pay_return():
             pass
     finally:
         conn.close()
-    feature_urls = {'topic_analysis_1': '/mavzu/tahlil', 'csv_export_1': '/dashboard',
-                    'premium_month': '/premium', 'premium_year': '/premium'}
+    feature_urls = {'topic_analysis_1': '/mavzu/tahlil',
+                    'topic_analysis_1_premium': '/mavzu/tahlil',
+                    'csv_export_1': '/cabinet/tolovlar',
+                    'premium_week': '/premium', 'premium_month': '/premium',
+                    'premium_year': '/premium'}
     return render_template(
         'pay_return.html', payment=payment,
         product_label=PRODUCT_LABELS.get(payment['product_code'], '') if payment else '',
@@ -651,11 +858,33 @@ def pay_status(payment_id):
 def premium_page():
     is_auth = getattr(current_user, 'is_authenticated', False)
     uid = current_user.id if is_auth else None
-    premium = user_has_premium(uid) if uid else False
+    plan = premium_plan(uid) if uid else None
+    month_price = price_som('premium_month')
+    cards = []
+    for key in ('week', 'month', 'year'):
+        info = PREMIUM_PLANS[key]
+        product = PRODUCTS[info['product']]
+        price = product['price'] // 100
+        # Tejash oylik narxga nisbatan, bir xil muddat uchun (faqat yillikda > 0).
+        same_span_monthly = month_price * product['days'] / 30.0
+        saving = round((1 - price / same_span_monthly) * 100) if same_span_monthly else 0
+        limit_period = 'hafta' if info['analysis_window'] == 'week' else 'oy'
+        cards.append({
+            'key': key, 'product': info['product'], 'label': info['label'],
+            'period': info['period'], 'days': product['days'], 'price': price,
+            'saving_pct': saving if saving > 0 else 0,
+            'per_month': round(price / 12) if key == 'year' else None,
+            'analysis': f"{info['analysis_limit']} ta tahlil / {limit_period}",
+            'current': key == plan,
+        })
+    from utils.premium_features import feature_rows
     return render_template(
         'premium.html',
-        is_premium=premium,
-        prices_som={k: v // 100 for k, v in PRICES.items()},
+        is_premium=plan is not None,
+        cards=cards,
+        feature_rows=feature_rows(),
+        one_time_price=price_som('topic_analysis_1'),
+        one_time_premium_price=price_som('topic_analysis_1_premium'),
         test_mode=ATMOS_TEST_MODE,
         is_admin=getattr(current_user, 'is_admin', False))
 

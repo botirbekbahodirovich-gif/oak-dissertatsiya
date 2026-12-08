@@ -26,10 +26,11 @@ class MigrationNumberingTests(unittest.TestCase):
     def test_018_file_exists(self):
         self.assertTrue(os.path.isfile(MIGRATION))
 
-    def test_migrations_remain_sequential_through_024(self):
+    def test_migrations_remain_sequential_through_023(self):
         """000 runtime sxema bazasi, 018 discovery scheduler, 019 maqola
         tarjimasi, 020 institution identity, 021 institution links, 022
-        notified_at, 023 olim rasmlari va 024 ai_request_log ketma-ket."""
+        notified_at va 023 olim rasmlari ketma-ket. 024-027 prod'da bo'lmagan
+        branch'lar uchun band; ai_request_log 032 da."""
         names = [name for name in os.listdir(os.path.join(_REPO_ROOT, 'migrations'))
                  if re.match(r'\d+_', name)]
         numbers = [int(re.match(r'(\d+)_', name).group(1)) for name in names]
@@ -41,8 +42,8 @@ class MigrationNumberingTests(unittest.TestCase):
         self.assertIn('022_dissertations_notified_at.sql', names)
         self.assertIn('023_olim_photos.sql', names)
         self.assertIn('000_runtime_schema_baseline.sql', names)
-        self.assertIn('024_ai_request_log.sql', names)
-        self.assertNotIn(25, numbers)
+        self.assertIn('032_ai_request_log.sql', names)
+        self.assertNotIn(24, numbers)
 
     def test_still_no_gaps_across_all_migrations(self):
         numbers = sorted(set(
@@ -51,7 +52,11 @@ class MigrationNumberingTests(unittest.TestCase):
             if re.match(r'\d+_', name)))
         # 022 is reserved for 022_muassasa_recovered.sql (feat/institution-backfill-v2,
         # not on main yet); it may be absent until that branch lands.
-        expected = [n for n in range(0, max(numbers) + 1) if n in numbers or n != 22]
+        # 024 (photo cleanup), 025-026 (articles UZ ingest) and 027 (institution
+        # logos) live on branches that are not on prod yet; 028 does not reuse them.
+        # 000 is the runtime-schema baseline.
+        expected = [n for n in range(0, max(numbers) + 1)
+                    if n in numbers or n not in (22, 24, 25, 26, 27)]
         self.assertEqual(numbers, expected)
 
 

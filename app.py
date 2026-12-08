@@ -169,38 +169,9 @@ def _inject_csrf_token():
     )
 
 
-_FEMALE_NAMES = {
-    'гулнора', 'дилноза', 'малика', 'мадина', 'нигора', 'наргиза', 'зулфия', 'феруза',
-    'шахло', 'барно', 'мунира', 'дилбар', 'нафиса', 'хилола', 'сарвиноз', 'камола',
-    'юлдуз', 'лола', 'севара', 'нодира', 'зиёда', 'мухаббат', 'гавхар', 'дурдона',
-    'матлуба', 'хуршида', 'азиза',
-}
-
-
-def detect_gender(full_name):
-    """Detect gender from Uzbek/Russian name patterns. Returns 'female', 'male', or 'unknown'."""
-    if not full_name or not full_name.strip():
-        return 'unknown'
-    name = full_name.strip().lower()
-    parts = name.split()
-    # Patronymic (otasining ismi) — most reliable
-    for part in parts:
-        if part.endswith(('овна', 'евна', 'ёвна', 'қизи', 'qizi')):
-            return 'female'
-        if part.endswith(('ович', 'евич', 'ёвич', 'ўғли', "o'g'li", 'угли', 'уғли')):
-            return 'male'
-    # Surname endings
-    for part in parts:
-        if part.endswith(('ова', 'ева', 'ёва', 'ская', 'цкая', 'ная', 'яна')):
-            return 'female'
-        if part.endswith(('ов', 'ев', 'ёв', 'ский', 'цкий', 'ной', 'ян')):
-            if len(part) > 3:
-                return 'male'
-    # Common Uzbek female first names
-    for part in parts:
-        if part in _FEMALE_NAMES:
-            return 'female'
-    return 'unknown'
+# Jinsni ismdan taxminlash qoidalari bitta joyda: utils/gender.py (bu yerdagi
+# statistika ham, data.py dagi qidiruv filtri ham shu modulni ishlatadi).
+from utils.gender import detect_gender  # noqa: E402
 
 
 @app.context_processor
@@ -227,11 +198,17 @@ def uni_link(name):
     """Render a university name as a clickable link to its profile page.
 
     Used so any occurrence of an institution name across the site (tables, olim
-    profiles, dissertations) navigates to /university/<name>."""
+    profiles, dissertations) navigates to /university/<name>.
+
+    Only names that have a real page are linked (utils/university_links.py);
+    a council line or an unmapped spelling is rendered as plain text."""
     from markupsafe import Markup, escape
+    from utils.university_links import has_page
     n = (name or '').strip()
     if not n:
         return ''
+    if not has_page(n):
+        return escape(n)
     return Markup('<a href="/university/{0}" class="uni-link">{1}</a>').format(
         quote(n, safe=''), escape(n))
 
@@ -2143,6 +2120,24 @@ def api_mavzu_tahlili():
 
 @app.route("/api/mavzu-tahlili/ai", methods=["POST"])
 def api_mavzu_tahlili_ai():
+    # "Deep" AI tahlil — Premium imkoniyati. /compare sahifasi va AI'siz
+    # qidiruv (/api/mavzu-tahlili) hammaga ochiq qoladi; bu yerda mehmon va
+    # bepul foydalanuvchi uchun AI umuman chaqirilmaydi (xarajat nazorati).
+    if not getattr(current_user, 'is_authenticated', False):
+        return jsonify({"error": "login_required",
+                        "message": "AI tahlil uchun tizimga kiring."}), 401
+    from blueprints.payments import user_has_premium
+    if not user_has_premium(current_user.id):
+        return jsonify({
+            "error": "payment_required",
+            "message": "Mavzu noyobligining AI bahosi Premium tarifida ochiladi.",
+            "paywall": {
+                "feature_name": "Mavzu noyobligi — AI baho",
+                "sub": "Bu tahlil Premium tarifida ochiladi.",
+                "benefits": ["Noyoblik bahosi (1–10) va asoslari",
+                             "Eng o'xshash mavzular bilan taqqoslash",
+                             "Mavzuni noyoblashtirish bo'yicha takliflar"],
+            }}), 402
     from services.ai_client import AIError, complete, extract_json
     body = request.get_json(silent=True) or {}
     mavzu = (body.get("mavzu") or "").strip()

@@ -1157,8 +1157,15 @@ def project_create():
                 if (cur.fetchone()[0] or 0) >= 1:
                     return jsonify({'success': False,
                                     'error': 'Bepul tarifda 1 ta loyiha. '
-                                             'Premium bilan cheksiz — /premium',
-                                    'paywall': 'premium'}), 403
+                                             'Premium bilan loyihalar soni cheklanmaydi.',
+                                    'paywall': {
+                                        'feature_name': 'Konstruktor — cheksiz loyihalar',
+                                        'sub': 'Bepul tarifda 1 ta loyiha ochish mumkin.',
+                                        'benefits': [
+                                            'Cheksiz dissertatsiya loyihalari',
+                                            "Tarif limiti ichida to'liq AI mavzu tahlili",
+                                            'Maqolalar tahlilida kengaytirilgan limit',
+                                        ]}}), 403
             cur.execute("""
                 INSERT INTO diss_projects (owner_id, title, degree_type, specialty_code)
                 VALUES (%s, %s, %s, %s) RETURNING id

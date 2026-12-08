@@ -228,6 +228,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% include "partials/paywall_assets.html" %}
 <script src="{{ url_for('static', filename='js/dissertation.js') }}?v={{ STATIC_VERSION }}"></script>
 <script>
 /* /rahbar profilidan kelgan taklif: ?invite=<username>&role=advisor → modal prefill */

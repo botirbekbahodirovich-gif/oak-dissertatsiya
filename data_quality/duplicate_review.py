@@ -59,7 +59,7 @@ COMPARE_FIELDS = (
     ("ilmiy_rahbar", "Ilmiy rahbar"),
     ("muassasa", "Muassasa"),
     ("ixtisoslik", "Ixtisoslik"),
-    ("sana", "Himoya sanasi"),
+    ("sana", "E’lon sanasi"),
     ("link", "Havola"),
 )
 
@@ -158,11 +158,11 @@ def difference_summary(fields: Sequence[Mapping]) -> Dict[str, int]:
 # Detector reasons are short English strings; show them in Uzbek.
 _REASON_TEXT = {
     "same source link": "bir xil manba havolasi",
-    "identical title + author + defense date": "mavzu + muallif + himoya sanasi bir xil",
+    "identical title + author + defense date": "mavzu + muallif + e’lon sanasi bir xil",
     "same author": "bir xil muallif",
     "near author": "muallif ismi yaqin",
     "same/near organization": "tashkilot bir xil yoki yaqin",
-    "defense date within 7 days": "himoya sanalari 7 kun ichida",
+    "defense date within 7 days": "e’lon sanalari 7 kun ichida",
     "same specialty": "bir xil ixtisoslik",
     "same supervisor": "bir xil ilmiy rahbar",
 }

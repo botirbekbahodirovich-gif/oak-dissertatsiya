@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}OAK ingest navbati — Admin — Olimlar.uz{% endblock %}
+{% block robots %}noindex, nofollow{% endblock %}
+
+{% block extra_head %}
+<style>
+  .oq-wrap { max-width:1240px; margin:0 auto; }
+  .oq-head { display:flex; flex-wrap:wrap; gap:var(--space-16); align-items:center;
+             justify-content:space-between; margin-bottom:var(--space-16); }
+  .oq-chips { display:flex; flex-wrap:wrap; gap:var(--space-8); margin-bottom:var(--space-16); }
+  .oq-chip { padding:0.28rem 0.7rem; border-radius:var(--radius-full); font-size:0.78rem; font-weight:600;
+             border:1px solid var(--color-border); color:var(--color-text-primary); text-decoration:none;
+             background:var(--color-surface); }
+  .oq-chip.on { background:var(--color-action); color:var(--color-white); }
+  .oq-tbl { width:100%; border-collapse:collapse; font-size:0.86rem; }
+  .oq-tbl th, .oq-tbl td { padding:0.5rem 0.6rem; border-bottom:1px solid var(--color-border-subtle);
+                           vertical-align:top; text-align:left; }
+  .oq-tbl th { font-size:0.72rem; font-weight:600; text-transform:uppercase; letter-spacing:0.3px;
+               color:var(--color-text-muted); background:var(--color-background-soft); }
+  .oq-muted { color:var(--color-text-muted); font-size:0.8rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="oq-wrap ol-page">
+  <div class="oq-head">
+    <h1 class="ol-h4">OAK ingest navbati</h1>
+    <a class="ol-btn ol-btn--secondary" href="/admin/data-quality/duplicates">Dublikat navbati</a>
+  </div>
+  <p class="ol-body oq-muted">
+    Scraper o‘zi hal qila olmagan e’lonlar: sarlavha va ro‘yxat raqamidagi daraja zid, daraja topilmadi,
+    yoki shu odam va shu ro‘yxat raqami bilan avvalroq e’lon bor. Yozuvlar bazaga kiritilgan — bu yerda faqat ko‘rib chiqiladi.
+  </p>
+
+  {% if not table_ready %}
+  <div class="ol-empty">
+    <h3 class="ol-h5">Navbat jadvali hali yaratilmagan</h3>
+    <p class="ol-body">Migratsiya 028 qo‘llangach bu sahifa to‘ladi.</p>
+  </div>
+  {% else %}
+  <div class="oq-chips" role="navigation" aria-label="Navbat filtri">
+    <a class="oq-chip {{ 'on' if not reason }}" href="?status={{ status }}">Hammasi ({{ counts.values()|sum }})</a>
+    {% for key, label in reason_labels.items() %}
+    <a class="oq-chip {{ 'on' if reason == key }}" href="?reason={{ key }}&status={{ status }}">{{ label }} ({{ counts.get(key, 0) }})</a>
+    {% endfor %}
+  </div>
+
+  {% if not rows %}
+  <div class="ol-empty">
+    <h3 class="ol-h5">Navbat bo‘sh</h3>
+    <p class="ol-body">Bu filtr bo‘yicha ko‘rib chiqiladigan yozuv yo‘q.</p>
+  </div>
+  {% else %}
+  <div class="ol-table-wrap">
+    <table class="oq-tbl">
+      <thead>
+        <tr><th>Sabab</th><th>E’lon</th><th>Olim</th><th>Daraja</th><th>Tafsilot</th><th>Bog‘langan yozuv</th><th>Navbatga tushgan</th></tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ reason_labels.get(r.reason, r.reason) }}</td>
+          <td>
+            <a href="/dissertation/{{ r.dissertation_id }}">#{{ r.dissertation_id }}</a>
+            <div class="oq-muted">OAK {{ r.oak_id }} · {{ r.sana or '—' }}</div>
+          </td>
+          <td>{{ r.olim or '—' }}</td>
+          <td>{{ r.daraja or '—' }}</td>
+          <td>
+            {% if r.reason in ('daraja_zid', 'daraja_yoq') %}
+              sarlavhada: <b>{{ r.details.get('sarlavhadagi_daraja') or '—' }}</b>,
+              raqamda: <b>{{ r.details.get('raqamdagi_daraja') or '—' }}</b>
+              <div class="oq-muted">{{ r.details.get('mavzu_raqami') or '' }}</div>
+              <div class="oq-muted">{{ (r.details.get('sarlavha') or '')[:140] }}</div>
+            {% else %}
+              <span class="oq-muted">{{ r.details.get('reg_key') or '' }}</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if r.related_id %}
+              <a href="/dissertation/{{ r.related_id }}">#{{ r.related_id }}</a>
+              <div class="oq-muted">OAK {{ r.related_oak_id or '—' }} · {{ r.related_sana or '—' }}</div>
+            {% else %}—{% endif %}
+          </td>
+          <td class="oq-muted">{{ r.created_at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="oq-muted">Ko‘rsatilgan: {{ rows|length }} / {{ total }}{% if total > rows|length %} (eng yangilari){% endif %}.</p>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

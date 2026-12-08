@@ -502,7 +502,7 @@
           <th data-col-key="daraja"><span class="col-label">Daraja</span><div class="resize-handle"></div></th>
           <th data-col-key="ixti" class="col-ixtisoslik"><span class="col-label">Ixtisoslik</span><div class="resize-handle"></div></th>
           <th data-col-key="rahbar"><span class="col-label">Ilmiy rahbar</span><div class="resize-handle"></div></th>
-          <th data-col-key="sana"><span class="col-label">Sana</span><div class="resize-handle"></div></th>
+          <th data-col-key="sana"><span class="col-label">E'lon sanasi</span><div class="resize-handle"></div></th>
           <th data-col-key="star" title="Saqlanganlar"><span class="visually-hidden">Saqlanganlar</span><i class="bi bi-bookmark" aria-hidden="true"></i></th>
         </tr></thead>
         <tbody id="table-body">
@@ -691,7 +691,7 @@
               <div class="detail-item"><label>Muassasa</label><span>${escHtml(r.Muassasa || '—')}</span></div>
               <div class="detail-item"><label>Ilmiy rahbar</label><span>${r.Ilmiy_rahbar ? `<a href="/olim/${encodeURIComponent(r.Ilmiy_rahbar)}" class="entity-link">${escHtml(r.Ilmiy_rahbar)}</a>${supervisorBadge(r.Ilmiy_rahbar, supervisorCount)}` : '—'}</span></div>
               <div class="detail-item"><label>Daraja</label><span>${escHtml(r.Daraja || '—')}</span></div>
-              <div class="detail-item"><label>Sana</label><span>${fmtSana(r.Sana)}</span></div>
+              <div class="detail-item"><label>E'lon sanasi</label><span>${fmtSana(r.Sana)}</span></div>
             </div>
             <div class="detail-actions">
               <a href="/dissertation/${num}" class="btn btn-sm btn-action" onclick="event.stopPropagation()"><i class="bi bi-file-text me-1"></i>Batafsil</a>
@@ -1265,7 +1265,7 @@
     { key: 'daraja', label: 'Daraja' },
     { key: 'ixti',   label: 'Ixtisoslik' },
     { key: 'rahbar', label: 'Ilmiy rahbar' },
-    { key: 'sana',   label: 'Sana' },
+    { key: 'sana',   label: "E'lon sanasi" },
   ];
   let colVis = {};
   function loadColVis() {

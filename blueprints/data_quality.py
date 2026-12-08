@@ -192,6 +192,74 @@ def duplicate_queue():
         conn.close()
 
 
+OAK_REVIEW_REASONS = {
+    "daraja_zid": "Daraja zid",
+    "daraja_yoq": "Daraja topilmadi",
+    "dublikat": "Dublikat",
+    "qayta_elon": "Qayta e’lon",
+}
+OAK_REVIEW_LIMIT = 200
+
+
+@data_quality_bp.route("/admin/data-quality/oak-ingest")
+@login_required
+@admin_required
+def oak_ingest_queue():
+    """Read-only view of oak_ingest_review (migration 028): announcements the
+    scraper stored but could not decide on — degree conflict / no degree,
+    duplicate, re-announcement. Resolving them is the moderator work of a
+    later sprint; until then the queue must at least be visible."""
+    from data import get_connection
+
+    reason = (request.args.get("reason") or "").strip()
+    if reason not in OAK_REVIEW_REASONS:
+        reason = ""
+    status = (request.args.get("status") or "pending").strip()
+    if status not in ("pending", "resolved", "ignored"):
+        status = "pending"
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('public.oak_ingest_review') IS NOT NULL")
+            if not cur.fetchone()[0]:
+                return render_template("admin_oak_ingest_review.html", table_ready=False,
+                                       rows=[], counts={}, total=0, reason=reason,
+                                       status=status, reason_labels=OAK_REVIEW_REASONS)
+            cur.execute("SELECT reason, COUNT(*) FROM oak_ingest_review "
+                        "WHERE status = %s GROUP BY reason", (status,))
+            counts = dict(cur.fetchall())
+            where, params = "r.status = %s", [status]
+            if reason:
+                where += " AND r.reason = %s"
+                params.append(reason)
+            cur.execute(f"""
+                SELECT r.reason, r.dissertation_id, d.oak_id, d.sana, d.olim, d.daraja,
+                       r.details, r.related_id, p.oak_id, p.sana, r.created_at
+                FROM oak_ingest_review r
+                JOIN dissertations d ON d.id = r.dissertation_id
+                LEFT JOIN dissertations p ON p.id = r.related_id
+                WHERE {where}
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT %s""", params + [OAK_REVIEW_LIMIT])
+            rows = [{
+                "reason": x[0], "dissertation_id": x[1], "oak_id": x[2], "sana": x[3],
+                "olim": x[4], "daraja": x[5],
+                "details": x[6] if isinstance(x[6], dict) else {},
+                "related_id": x[7], "related_oak_id": x[8], "related_sana": x[9],
+                "created_at": str(x[10])[:16],
+            } for x in cur.fetchall()]
+        total = counts.get(reason, 0) if reason else sum(counts.values())
+        return render_template("admin_oak_ingest_review.html", table_ready=True, rows=rows,
+                               counts=counts, total=total, reason=reason, status=status,
+                               reason_labels=OAK_REVIEW_REASONS)
+    except Exception:  # noqa: BLE001
+        log_exception(current_app.logger, "oak ingest review page failed")
+        abort(500)
+    finally:
+        conn.close()
+
+
 def _duplicate_filters_from_request():
     out = {}
     for key in ("status", "match_level", "bucket"):

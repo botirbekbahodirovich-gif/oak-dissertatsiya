@@ -1,4 +1,4 @@
--- 024_ai_request_log.sql
+-- 032_ai_request_log.sql
 --
 -- Per-request AI usage journal written by services/ai_client._log().
 -- Until now the table was created lazily on the first AI call; it is now part

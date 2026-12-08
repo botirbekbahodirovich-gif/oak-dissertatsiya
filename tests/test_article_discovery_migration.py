@@ -45,7 +45,11 @@ class MigrationNumberingTests(unittest.TestCase):
         numbers = sorted(set(EXISTING_MIGRATION_NUMBERS))
         # 022 is reserved for 022_muassasa_recovered.sql (feat/institution-backfill-v2,
         # not on main yet); it may be absent until that branch lands.
-        expected = [n for n in range(0, max(numbers) + 1) if n in numbers or n != 22]
+        # 024 (photo cleanup), 025-026 (articles UZ ingest) and 027 (institution
+        # logos) live on branches that are not on prod yet; 028 does not reuse them.
+        # 000 is the runtime-schema baseline.
+        expected = [n for n in range(0, max(numbers) + 1)
+                    if n in numbers or n not in (22, 24, 25, 26, 27)]
         self.assertEqual(numbers, expected)
 
     def test_only_historical_006_is_duplicated(self):

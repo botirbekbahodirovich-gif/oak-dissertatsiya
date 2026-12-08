@@ -99,7 +99,9 @@
     {% if d == 'PHD' %}<span class="badge-phd-lg">PhD</span>
     {% elif d == 'DSC' %}<span class="badge-dsc-lg">DSc</span>
     {% elif row.Daraja %}<span class="meta-chip">{{ row.Daraja }}</span>{% endif %}
-    {% if row.Sana %}<span class="meta-chip"><i class="bi bi-calendar3"></i>{{ row.Sana }}</span>{% endif %}
+    {# `sana` — OAK e'lonni chiqargan sana (himoya kuni emas). #}
+    {% if row.Sana %}<span class="meta-chip" title="OAK e'lon qilgan sana"><i class="bi bi-calendar3" aria-hidden="true"></i>E'lon sanasi: {{ row.Sana }}</span>{% endif %}
+    {% if sana_ishonchsiz %}<span class="meta-chip" title="OAK bu e'lonni 2026-yil 12-noyabrda yangi saytiga ko'chirgan; asl e'lon sanasi ma'lum emas."><i class="bi bi-info-circle" aria-hidden="true"></i>sana taxminiy</span>{% endif %}
     {% if row.Link %}
       <a href="{{ row.Link }}" target="_blank" rel="noopener" class="oak-btn">
         <i class="bi bi-box-arrow-up-right"></i>OAK saytida ko'rish
@@ -208,7 +210,7 @@
       {% if row.Muassasa %}
       <div class="field">
         <div class="field-lbl"> Bajarilgan muassasa</div>
-        <div class="field-val"><a href="/university/{{ row.Muassasa|urlencode }}">{{ row.Muassasa }}</a></div>
+        <div class="field-val">{{ row.Muassasa|uni_link }}</div>
       </div>
       {% endif %}
       {% if row.Ilmiy_kengash %}

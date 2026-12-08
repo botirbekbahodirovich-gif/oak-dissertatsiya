@@ -4,20 +4,23 @@
 
 {% block legal_title %}To'lovni qaytarish siyosati{% endblock %}
 
+{# Tahrir sanasi deploy kuni .env dagi LEGAL_REVISION_DATE dan; yo'q bo'lsa umumiy sana. #}
+{% block legal_updated %}{{ premium_ui.legal_revision or super() }}{% endblock %}
+
 {% block legal_body %}
 <h2>1. Umumiy qoidalar</h2>
 <p>Ushbu siyosat <strong>olimlar.uz</strong> platformasida ATMOS to'lov xizmati orqali to'langan raqamli xizmatlar uchun to'lovlarni qaytarish shartlarini belgilaydi va <a href="/oferta">Ommaviy oferta</a>ning ajralmas qismi hisoblanadi.</p>
 <p>Platformada faqat <strong>raqamli xizmatlar</strong> ko'rsatiladi — ular to'lovdan so'ng darhol, avtomatik ravishda faollashtiriladi. Shu sababli qaytarish shartlari xizmat turiga va undan foydalanilgan-foydalanilmaganiga bog'liq.</p>
 
-<h2>2. Bir martalik xizmatlar (mavzu tahlili, eksport)</h2>
+<h2>2. Bir martalik xizmatlar (mavzu tahlili)</h2>
 <ul>
-  <li>Agar xizmat <strong>ko'rsatilgan bo'lsa</strong> (tahlil natijasi taqdim etilgan, eksport fayli yuklab olingan) — raqamli xizmat o'z xususiyatiga ko'ra iste'mol qilingan hisoblanadi va to'lov <strong>qaytarilmaydi</strong>;</li>
+  <li>Agar xizmat <strong>ko'rsatilgan bo'lsa</strong> (tahlil natijasi taqdim etilgan) — raqamli xizmat o'z xususiyatiga ko'ra iste'mol qilingan hisoblanadi va to'lov <strong>qaytarilmaydi</strong>;</li>
   <li>Agar to'lov o'tgan, ammo xizmat texnik sabab bilan <strong>ko'rsatilmagan bo'lsa</strong> (kredit hisobga qo'shilmagan, tahlil ishga tushmagan) — Foydalanuvchi murojaati asosida xizmat qayta faollashtiriladi yoki to'lov to'liq qaytariladi.</li>
 </ul>
 
 <h2>3. Premium obuna</h2>
 <ul>
-  <li>Obuna to'langanidan keyingi <strong>birinchi 3 (uch) kun ichida</strong>, agar obuna imkoniyatlaridan amalda <strong>foydalanilmagan bo'lsa</strong> (premium tahlil, to'liq eksport yoki premium loyiha yaratilmagan bo'lsa) — to'lov so'rov asosida <strong>to'liq qaytariladi</strong>;</li>
+  <li>Barcha tariflar (haftalik, oylik, yillik) uchun qoida bir xil: obuna to'langanidan keyingi <strong>birinchi 3 (uch) kun ichida</strong>, agar obuna imkoniyatlaridan amalda <strong>foydalanilmagan bo'lsa</strong> (premium tahlil yoki premium loyiha yaratilmagan bo'lsa) — to'lov so'rov asosida <strong>to'liq qaytariladi</strong>;</li>
   <li>3 kundan so'ng yoki obuna imkoniyatlaridan foydalanilganidan keyin to'lov qaytarilmaydi; obuna muddat oxirigacha amal qiladi;</li>
   <li>Obuna avtomatik uzaytirilmaydi — muddat tugagach yangi to'lov faqat Foydalanuvchining o'zi tomonidan amalga oshiriladi.</li>
 </ul>
@@ -35,7 +38,7 @@
 <ul>
   <li>Platformadagi hisob (email yoki Telegram username);</li>
   <li>to'lov sanasi va summasi;</li>
-  <li>xizmat nomi (tahlil / eksport / obuna);</li>
+  <li>xizmat nomi (tahlil / obuna);</li>
   <li>qaytarish sababi.</li>
 </ul>
 

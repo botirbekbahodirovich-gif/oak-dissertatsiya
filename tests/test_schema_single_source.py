@@ -51,6 +51,28 @@ class NoRuntimeDDLTests(unittest.TestCase):
                     hits.append(f'{os.path.relpath(path, ROOT)}:{lineno}: {text.strip()[:70]}')
         self.assertEqual(hits, [], 'schema changes belong in migrations/*.sql:\n' + '\n'.join(hits))
 
+    def test_nothing_calls_the_removed_schema_helpers(self):
+        # Scripts included: a hand-run script calling a removed helper fails
+        # only when someone runs it, long after the change was merged.
+        removed = re.compile(r'\b(_ensure_schema|_ensure_prefs_schema|_ensure_dashboard_schema'
+                             r'|_ensure_user_type_column|ensure_identity_schema'
+                             r'|_ensure_extra_columns|_run_startup_migrations)\s*\('
+                             r'|\b(persistence|saved_queries|scheduler_persistence'
+                             r'|journal_check)\.ensure_schema\s*\(')
+        hits = []
+        for d, dirs, files in os.walk(ROOT):
+            dirs[:] = [x for x in dirs if x not in {'.git', 'tests', 'venv', '.venv',
+                                                    'node_modules', 'flask_cache'}]
+            for f in files:
+                if f.endswith('.py'):
+                    path = os.path.join(d, f)
+                    with open(path, encoding='utf-8') as fh:
+                        for n, line in enumerate(fh, 1):
+                            code = line.split('#', 1)[0]
+                            if removed.search(code) and not code.lstrip().startswith('def '):
+                                hits.append(f'{os.path.relpath(path, ROOT)}:{n}: {line.strip()}')
+        self.assertEqual(hits, [], '\n'.join(hits))
+
 
 class BaselineMigrationTests(unittest.TestCase):
     def setUp(self):

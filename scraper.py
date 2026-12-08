@@ -15,6 +15,7 @@
 # ============================================================
 
 import argparse
+import html
 import logging
 import requests
 from bs4 import BeautifulSoup
@@ -25,6 +26,10 @@ import os
 from datetime import datetime
 
 from utils.oak_person_fields import is_person_field_label, person_field_value
+from utils.council_code import extract_ik_code
+from utils.oak_degree import degree_from_title, is_old_system, resolve_degree
+from utils.person_key import person_key
+from utils.reg_number import reg_degree, reg_key
 
 log = logging.getLogger("scraper")
 
@@ -77,7 +82,80 @@ def fetch_list_page(list_id, page):
     return fetch_json(f"{API_URL}?list={list_id}&page={page}")
 
 
+def fetch_item_detail(oak_id):
+    """Bitta e'lonning batafsil javobi (GET /api/elonlar/<id>) yoki None.
+
+    Ro'yxat javobida "sections" yo'q — maqsad / ilmiy yangilik / joriy
+    qilinish faqat shu yerda."""
+    return fetch_json(f"{API_URL}/{int(oak_id)}")
+
+
 _GENERAL_SECTION_RE = re.compile(r"^\s*(?:I\.\s*)?(?:Умумий маълумот|Umumiy ma.lumot)", re.I)
+# Bo'lim sarlavhasi → ustun. Tartib muhim: "…натижаларининг жорий қилиниши"
+# da "илмий" ham uchrashi mumkin, shuning uchun joriy birinchi tekshiriladi.
+_SECTION_KINDS = [
+    ("joriy_qilinish", re.compile(r"жорий|joriy|амалиётга|amaliyotga|внедрен", re.I)),
+    ("ilmiy_yangilik", re.compile(r"янгилиг|yangilig|новизн", re.I)),
+    ("maqsad", re.compile(r"мақсад|maqsad|цель", re.I)),
+]
+# "Тадқиқотнинг мақсади <matn>": ba'zi e'lonlarda matn sarlavhaning o'zida.
+_SECTION_HEAD_RE = re.compile(
+    r"^.{0,60}?(?:мақсади|maqsadi|янгилиги|yangiligi|жорий қилиниши|joriy qilinishi)\s*[:.–—-]?\s*",
+    re.I | re.S)
+
+
+def extract_sections(detail):
+    """Batafsil javobdan {'maqsad', 'ilmiy_yangilik', 'joriy_qilinish', 'boshqa'}.
+
+    Har bir bo'lim paragraflari "\\n" bilan birlashtiriladi. Tanilmagan
+    bo'limlar ("Нашр ишлари" …) 'boshqa' lug'atiga sarlavhasi bilan tushadi;
+    "Умумий маълумотлар" bo'limi tashlanadi (u dissertations ustunlarida).
+    """
+    out = {"maqsad": "", "ilmiy_yangilik": "", "joriy_qilinish": "", "boshqa": {}}
+    for sec in (detail or {}).get("sections") or []:
+        title = " ".join(str(sec.get("title") or "").split())
+        if _GENERAL_SECTION_RE.match(title):
+            continue
+        body = "\n".join(" ".join(str(p or "").split())
+                         for p in sec.get("paragraphs") or [] if str(p or "").strip())
+        kind = next((k for k, rx in _SECTION_KINDS if rx.search(title[:120])), None)
+        if kind and len(title) > 80:
+            # Matn sarlavhaga yopishgan: sarlavha so'zlaridan keyingi qismi — matn.
+            inline = _SECTION_HEAD_RE.sub("", title, count=1)
+            body = (inline + "\n" + body).strip() if body else inline
+        if not body:
+            continue
+        if kind and not out[kind]:
+            out[kind] = body
+        else:
+            out["boshqa"][title[:200] or "?"] = body
+    return out
+
+
+def save_sections(conn, dissertation_id, oak_id, link=""):
+    """Yangi qo'shilgan e'lonning bo'limlarini oladi va saqlaydi.
+
+    Xato scraper'ni to'xtatmaydi (asosiy qator allaqachon yozilgan): False
+    qaytaradi va keyingi backfill uni to'ldiradi."""
+    try:
+        sections = extract_sections(fetch_item_detail(oak_id))
+        if not (sections["maqsad"] or sections["ilmiy_yangilik"]
+                or sections["joriy_qilinish"] or sections["boshqa"]):
+            return False
+        with conn.cursor() as cur:
+            cur.execute(_SECTIONS_SQL, (
+                dissertation_id, sections["maqsad"] or None,
+                sections["ilmiy_yangilik"] or None, sections["joriy_qilinish"] or None,
+                json.dumps(sections["boshqa"], ensure_ascii=False), link or None))
+        conn.commit()
+        return True
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.exception("ID=%s: bo'limlar (sections) saqlanmadi", oak_id)
+        return False
 
 
 def api_item_text(item):
@@ -184,30 +262,11 @@ def extract_science_branch(text):
     return ""
 
 
-def extract_ik_code(text):
-    m = re.search(r"((?:DSc|PhD)\.\d+/\d+\.\d+\.\d+[\.\w/]*\d+)", text)
-    return m.group(1) if m else ""
-
-
 def detect_degree(text):
     if re.search(r"\bDSc\b|фан доктори\s*\(DSc\)|doktori\s*\(DSc\)", text, re.IGNORECASE):
         return "DSc"
     if re.search(r"\bPhD\b|фалсафа доктори|falsafa doktori", text, re.IGNORECASE):
         return "PhD"
-    return ""
-
-
-def degree_from_title(title):
-    """Sarlavhadagi daraja: "…нинг фалсафа доктори (PhD) диссертацияси".
-
-    Ishonchli manba — e'lon matnida opponent/rahbarlarning "(DSc)" lari va
-    "DSc.03/…" kengash kodi ham bor, ular dissertatsiya darajasi emas.
-    """
-    t = title or ""
-    if re.search(r"фалсафа доктори|falsafa doktori|\bPhD\b", t, re.IGNORECASE):
-        return "PhD"
-    if re.search(r"фан доктори|fan doktori|\bDSc\b", t, re.IGNORECASE):
-        return "DSc"
     return ""
 
 
@@ -221,12 +280,12 @@ def degree_from_title(title):
 _Q = r"[‘ʻ’'`ʼ]?"
 _SECTION_HEADERS = [
     ("ro_yxat_raqami", r"Диссерта(?:ция|сия) мавзуси р[ўо]" + _Q + r"й[хҳ]атга олинган рақам"
-                       r"|Dissertatsiya mavzusi ro" + _Q + r"yxatga olingan raqam"),
-    ("mavzu", r"Диссерта(?:ция|сия) мавзуси|Dissertatsiya mavzusi"),
+                       r"|Disserta(?:ts|s)iya mavzusi ro" + _Q + r"yxatga olingan raqam"),
+    ("mavzu", r"Диссерта(?:ция|сия) мавзуси|Disserta(?:ts|s)iya mavzusi"),
     ("ilmiy_rahbar", r"Илмий (?:ра[ҳх]бар|маслаҳатчи)|Ilmiy (?:rahbar|raxbar|maslahatchi)"),
     ("bajarilgan_muassasa", r"(?:Диссерта(?:ция|сия)|Илмий тадқиқот иши) "
                             r"бажари?(?:лган|лаётган|ган) муассаса"
-                            r"|(?:Dissertatsiya|Ilmiy tadqiqot ishi) bajarilgan muassasa"),
+                            r"|(?:Disserta(?:ts|s)iya|Ilmiy tadqiqot ishi) bajarilgan muassasa"),
     ("ik_muassasa", r"(?:ИК|Ик|Илмий [Кк]енгаш) фаолият кўрсатаётган муассаса"
                     r"|(?:IK|Ilmiy [Kk]engash) faoliyat ko" + _Q + r"rsatayotgan muassasa"),
     # Ba'zi e'lonlarda "ИК рақами" alohida maydon (34884) — aks holda IK
@@ -235,17 +294,25 @@ _SECTION_HEADERS = [
     ("opponentlar", r"Расмий оппоне(?:н)?тлар|Rasmiy opponentlar"),   # "оппонетлар" ham uchraydi
     ("yetakchi_tashkilot", r"[ЕЭ]такчи\s+ташкилот|(?:Yetakchi|Etakchi)\s+tashkilot"),
     ("yo_nalish", r"Диссерта(?:ция|сия)(?:нинг)? (?:йўналиши|ё\s*[‘ʻ’']\s*налиши)"
-                  r"|Dissertatsiya(?:ning)? yo" + _Q + r"nalishi"),
+                  r"|Disserta(?:ts|s)iya(?:ning)? yo" + _Q + r"nalishi"),
 ]
 # Bu ikki sarlavha ko'pincha qator o'rtasida keladi: "…, профессор. Етакчи
 # ташкилот: …" — ular har qanday bo'shliqdan keyin ham tan olinadi.
 _INLINE_HEADERS = ("yetakchi_tashkilot", "yo_nalish")
+# Yangi saytdagi lotin e'lonlarda bir paragrafga ikki maydon yopishib keladi:
+# "…, professor. Dissertasiya bajarilgan muassasa nomi: …" (1000991). Bu
+# sarlavhalar faqat gap tugaganidan keyin (". " yoki "; ") tan olinadi.
+_SENTENCE_HEADERS = ("ro_yxat_raqami", "ilmiy_rahbar", "bajarilgan_muassasa",
+                     "ik_muassasa", "opponentlar")
 _SECTION_RE = re.compile(
     r"(?m)^[ \t]*(?:" + "|".join(
         "(?P<%s>%s)" % (k, p) for k, p in _SECTION_HEADERS) + ")"
-    + "|(?<=\\s)(?:" + "|".join(
+    + "|(?<=[\\s.])(?:" + "|".join(
         "(?P<%s__inline>%s)" % (k, p) for k, p in _SECTION_HEADERS
-        if k in _INLINE_HEADERS) + ")")
+        if k in _INLINE_HEADERS) + ")"
+    + "|(?<=[.;]\\s)(?:" + "|".join(
+        "(?P<%s__sentence>%s)" % (k, p) for k, p in _SECTION_HEADERS
+        if k in _SENTENCE_HEADERS) + ")")
 
 # Ba'zi e'lonlar kirill matn ichida lotin "ç ş ö ğ" bilan yozilgan
 # ("Етакçи таşкилот", "Мухаммадовиç") — kirill harfi yonida bo'lsa almashtiriladi.
@@ -292,6 +359,38 @@ def normalize_codes(text):
     return ", ".join(sorted(set(_CODE_RE.findall(text or ""))))
 
 
+_NAME_AFTER_CODE_RE = re.compile(
+    r"\b(\d{2}\.\d{2}\.\d{2})\b\s*[.:]?\s*([–—-]?)\s*(.*?)(?=[\s,;.]*(?:ва\s+|va\s+)?\b\d{2}\.\d{2}\.\d{2}\b|$)",
+    re.S)
+_QUOTES = "«»\"“”„‟"
+# "… ихтисослиги бўйича", "… ixtisosligi" — nomning qismi emas.
+_NAME_TAIL_RE = re.compile(r"\s*(?:ихтисослиги|ixtisosligi)(?:\s+(?:бўйича|bo.yicha))?\s*$", re.I)
+
+
+def specialty_names(section):
+    """Mavzu maydonidagi "shifr – nom" lardan ixtisoslik nom(lar)i.
+
+        "“Mavzu”, 12.00.03 – Фуқаролик ҳуқуқи (юридик фанлар)."
+            -> "Фуқаролик ҳуқуқи (юридик фанлар)"
+    Bir nechta shifr bo'lsa nomlar shifrlar tartibida (normalize_codes kabi
+    o'sish bo'yicha) "; " bilan. Shifrdan keyin nom yozilmagan bo'lsa — "".
+    """
+    text = html.unescape(re.sub(r"\s+", " ", section or "")).replace("¬", "").strip()
+    names = {}
+    for m in _NAME_AFTER_CODE_RE.finditer(text):
+        dash, name = m.group(2), m.group(3).strip(" ,;.–—-:")
+        quoted = name[:1] in _QUOTES
+        # Tiresiz qo'shtirnoq — shifrdan keyin kelgan mavzu matni, nom emas.
+        if quoted and not dash:
+            continue
+        # 01.01.02 – “Дифференциал тенгламалар” (физика-математика фанлари)
+        name = _NAME_TAIL_RE.sub("", name.translate({ord(q): None for q in _QUOTES}))
+        name = re.sub(r"\s+", " ", name).strip(" ,;.–—-:")
+        if 3 <= len(name) <= 250:            # juda uzun — nom emas, erkin matn
+            names.setdefault(m.group(1), name)
+    return "; ".join(names[c] for c in sorted(names))
+
+
 def clean_mavzu(section):
     """"“Mavzu”, 13.00.04 – Ixtisoslik nomi (…)" dan faqat mavzu nomini oladi."""
     text = re.sub(r"\s+", " ", section or "").strip()
@@ -306,19 +405,31 @@ def clean_mavzu(section):
 
 # To'liq ism: "Фамилия Исм Отасининг" (…вич/…вна/… ўғли/… қизи) yoki
 # teskari tartib "Исм Отасининг Фамилия" ("Жуманиёз Султонович Раматов").
-_CAP = r"[А-ЯЁЎҚҒҲA-Z][\w'ʻ’-]"
+# Lotin e'lonlarda ham shu qolip: "Familiya Ism Otasining" (…vich/…vna/
+# … o‘g‘li/… qizi — apostrofning har qanday belgisi bilan yoki usiz).
+_AP = "'ʻʼ‘’`"
+_CAP = r"[А-ЯЁЎҚҒҲA-Z][\w" + _AP + r"-]"
+_PATRONYMIC = r"(?:вич|вна|vich|vna)"
+_SON_DAUGHTER = (r"(?:ўғли|қизи|угли|углу|кизи"
+                 r"|o[" + _AP + r"]?g[" + _AP + r"]?li|ug[" + _AP + r"]?li|qizi|kizi)")
 _FULL_NAME_RE = re.compile(
     r"(?<![\w-])(?:"
     + _CAP + r"+\s+" + _CAP + r"+\s+" + _CAP
-    + r"*(?:вич|вна|\s+ўғли|\s+қизи|\s+угли|\s+углу|\s+кизи)"
-    + r"|" + _CAP + r"+\s+" + _CAP + r"*(?:вич|вна)\s+" + _CAP + r"+"
+    + r"*(?:" + _PATRONYMIC + r"|\s+" + _SON_DAUGHTER + r")"
+    + r"|" + _CAP + r"+\s+" + _CAP + r"*" + _PATRONYMIC + r"\s+" + _CAP + r"+"
     + r")(?![\w-])")
 
 
 # Ishonchsiz matn: erkin gap ("… тавсия этилади") yoki faqat bosh harfli ismlar
 # ("Ж.Р. Раимбаев (…) ҳамда …") — bo'lsak noto'g'ri odamlar chiqadi.
 _UNRELIABLE_OPP_RE = re.compile(
-    r"(?i:тавсия\s+этил)|(?<![\w.])[А-ЯЁЎҚҒҲ]\.\s?[А-ЯЁЎҚҒҲ]\.\s?[А-ЯЁЎҚҒҲ][а-яёўқғҳ]+")
+    r"(?i:тавсия\s+этил|tavsiya\s+etil)"
+    r"|(?<![\w.])[А-ЯЁЎҚҒҲ]\.\s?[А-ЯЁЎҚҒҲ]\.\s?[А-ЯЁЎҚҒҲ][а-яёўқғҳ]+"
+    # Lotin: "Z.R. Adilov" va "Adilov Z.R" — to'liq ism yo'q.
+    r"|(?<![\w.])[A-Z]\.\s?[A-Z]\.\s?[A-Z][a-z]+"
+    r"|(?<![\w.])[A-Z][a-z" + _AP + r"]+\s[A-Z]\.\s?[A-Z](?![a-z])")
+# Raqamli ro'yxat: "1. A A A, …  2. B B B, …" (qator boshida yoki bo'shliqdan keyin).
+_NUMBERED_RE = re.compile(r"(?:^|(?<=\s))[1-9]\s?[.)]\s+(?=[^\d\s])")
 
 
 def opponents_unreliable(section):
@@ -337,7 +448,11 @@ def split_opponents(section, limit=3):
         return []
     if opponents_unreliable(raw):
         return [_clean(raw)]   # bo'linmaydi: to'liq matn opponent_1 ga
-    parts = [p for p in re.split(r";", raw) if _clean(p)]
+    numbered = [p for p in _NUMBERED_RE.split(raw) if _clean(p)]
+    if len(_NUMBERED_RE.findall(raw)) >= 2 and len(numbered) >= 2:
+        parts = [p for chunk in numbered for p in re.split(r";", chunk) if _clean(p)]
+    else:
+        parts = [p for p in re.split(r";", raw) if _clean(p)]
     if len(parts) == 1:
         lines = [ln for ln in raw.split("\n") if _clean(ln)]
         if len(lines) > 1:
@@ -367,7 +482,7 @@ def _split_by_names(part):
         cuts = [m.start() for m in names if m.start() > 0]
     bounds = [0] + cuts + [len(text)]
     pieces = [text[a:b] for a, b in zip(bounds, bounds[1:])]
-    return [re.sub(r"^[\s,.;]*(?:ва|ҳамда)?\s+", "", piece) for piece in pieces]
+    return [re.sub(r"^[\s,.;]*(?:(?:ва|ҳамда|va|hamda)\s+)?", "", piece) for piece in pieces]
 
 
 def extract_supervisor(text, sections):
@@ -422,15 +537,14 @@ def parse_announcement(text):
     if not codes:
         codes = _CODE_RE.findall(text.replace(sections.get("opponentlar") or "\0", ""))
     result["ixtisoslik_shifrlari"] = sorted(set(codes))
+    result["ixtisoslik_nomi"] = specialty_names(sections.get("mavzu") or result["mavzu"])
     result["fan_tarmogi"] = extract_science_branch(text)
     result["ik_raqami"] = extract_ik_code(text)
-    # Rahbar, IK va opponentlar bo'limlarida boshqa odamlarning darajasi va
-    # "DSc.03/…" kengash kodi bor — ularni chiqarib tashlab aniqlaymiz.
-    own_text = text
-    for key in ("ilmiy_rahbar", "ik_muassasa", "opponentlar"):
-        if sections.get(key):
-            own_text = own_text.replace(sections[key], " ")
-    result["daraja"] = detect_degree(own_text)
+    # Daraja e'lon matnidan OLINMAYDI: unda rahbar/opponentlarning "(DSc)" lari
+    # va "DSc.03/…" kengash kodi bor (2026-11 auditi: 2 835 qator shu sababli
+    # noto'g'ri). Bu yerda faqat ro'yxat raqamidagi daraja; sarlavha bilan
+    # solishtirish — resolve_degree().
+    result["daraja"] = reg_degree(result["ro_yxat_raqami"])
     return result
 
 
@@ -516,6 +630,8 @@ def main(dry_run=False):
 
     new_items = []
     new_ids = []
+    silent_ids = []      # aynan dublikatlar: notified_at belgilanadi, xabar ketmaydi
+    sections_saved = 0
     skipped_total = 0
     error_total = 0
 
@@ -595,12 +711,25 @@ def main(dry_run=False):
                     else:
                         status, new_id = db_save_one(conn, record)
                         if new_id:
-                            new_ids.append(new_id)
+                            # Aynan dublikat (shu odam, shu raqam, shu sana) uchun
+                            # ikkinchi marta bildirishnoma yuborilmaydi.
+                            (silent_ids if record.get("Munosabat") == "dublikat"
+                             else new_ids).append(new_id)
+                            time.sleep(DELAY)
+                            if save_sections(conn, new_id, item["id"], item["link"]):
+                                sections_saved += 1
 
                 if status == "added":
                     new_items.append(record)
                     page_new += 1
                     print("  + Yangi: ID=" + str(item["id"]) + " | " + item["date"])
+                    if record.get("Daraja sabab"):
+                        log.warning("ID=%s: daraja navbatga (%s): sarlavha=%r raqam=%r",
+                                    item["id"], record["Daraja sabab"],
+                                    record["Daraja sarlavhada"], record["Daraja raqamda"])
+                    if record.get("Munosabat"):
+                        log.warning("ID=%s: %s — avvalgi yozuvga bog'landi, navbatga tushdi",
+                                    item["id"], record["Munosabat"])
                     if dry_run:
                         _print_record(record)
                 elif status == "error":
@@ -651,6 +780,7 @@ def main(dry_run=False):
           + str(skipped_total) + " ta mavjud (skip), "
           + str(error_total) + " ta xato."
           + ("" if conn is not None else " (DB ulanmagan — hech narsa yozilmadi)"))
+    print(run_summary(new_items, sections_saved, dry_run))
 
     # Bildirishnomalar — faqat shu ishga tushishda qo'shilgan qatorlar uchun.
     enabled = notify_enabled()
@@ -660,17 +790,40 @@ def main(dry_run=False):
         elif new_items:
             print("Bildirishnoma o'chiq (OAK_NOTIFY_ENABLED=0): "
                   + str(len(new_items)) + " ta yangi qator notified_at bilan belgilanardi.")
-    elif new_ids:
-        if enabled:
+    else:
+        if new_ids and enabled:
             run_notifications(ids=new_ids)
-        else:
+        elif new_ids:
             mark_silently(new_ids)
+        if silent_ids:
+            mark_silently(silent_ids)
 
     return new_items
 
 
 LAST_RUN_ERRORS = []
 LAST_RUN_STATS = {}
+
+
+def run_summary(new_items, sections_saved=0, dry_run=False):
+    """Bir qatorli hisobot — quruq rejimda ham, haqiqiy yurgizishda ham bir xil
+    sonlar (deploy tekshiruvi shu qatorni solishtiradi). Quruq rejimda batafsil
+    endpoint so'ralmaydi, shuning uchun "sections" sanalmaydi."""
+    def n(test):
+        return sum(1 for r in new_items if test(r))
+    parts = [
+        "yangi=%d" % len(new_items),
+        "dublikat=%d" % n(lambda r: r.get("Munosabat") == "dublikat"),
+        "qayta_elon=%d" % n(lambda r: r.get("Munosabat") == "qayta_elon"),
+        "daraja_zid=%d" % n(lambda r: r.get("Daraja sabab") == "daraja_zid"),
+        "daraja_yoq=%d" % n(lambda r: r.get("Daraja sabab") == "daraja_yoq"),
+        "navbatga=%d" % n(lambda r: r.get("Munosabat") or r.get("Daraja sabab")),
+        "ixtisoslik_nomli=%d" % n(lambda r: r.get("Ixtisoslik nomi")),
+        "PhD=%d" % n(lambda r: r.get("Daraja") == "PhD"),
+        "DSc=%d" % n(lambda r: r.get("Daraja") == "DSc"),
+        "sections=" + ("quruq rejimda so'ralmaydi" if dry_run else str(sections_saved)),
+    ]
+    return "HISOBOT: " + " ".join(parts)
 
 
 def notify_enabled():
@@ -717,8 +870,8 @@ def _notify_record(record):
 
 
 def _print_record(record):
-    for k in ("Olim", "Daraja", "Mavzu", "Ixtisoslik shifrlari", "Ilmiy rahbar",
-              "Bajarilgan muassasa", "Yetakchi tashkilot", "Yonalish"):
+    for k in ("Olim", "Daraja", "Mavzu", "Ixtisoslik shifrlari", "Ixtisoslik nomi",
+              "Ilmiy rahbar", "Bajarilgan muassasa", "Yetakchi tashkilot", "Yonalish"):
         print("      " + k + ": " + str(record.get(k, ""))[:160])
     for n, opp in enumerate(record.get("Opponentlar") or [], 1):
         print("      Opponent " + str(n) + ": " + opp[:160])
@@ -731,13 +884,34 @@ _INSERT_SQL = """
         oak_id, sana, olim, daraja, mavzu, ixtisoslik, fan_tarmoqi,
         mavzu_raqami, ilmiy_rahbar, muassasa, institution_id, ilmiy_kengash,
         ilmiy_kengash_raqami, opponent_1, opponent_2, opponent_3,
-        yetakchi_tashkilot, link, yonalish
+        yetakchi_tashkilot, link, yonalish,
+        ixtisoslik_nomi, name_key, reg_key, eski_tizim, first_seen_at
     ) VALUES (
         %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-        %s, %s
+        %s, %s,
+        %s, %s, %s, %s, NOW()
     )
     ON CONFLICT (oak_id) DO NOTHING
     RETURNING id
+"""
+
+# Shu odam + shu ro'yxat raqami bilan avvalroq kiritilgan qator (eng eskisi).
+_RELATED_SQL = """
+    SELECT id, sana, oak_id FROM dissertations
+     WHERE name_key = %s AND reg_key = %s AND oak_id::text <> %s
+       AND merged_into_id IS NULL
+     ORDER BY id LIMIT 1
+"""
+_REVIEW_SQL = """
+    INSERT INTO oak_ingest_review (dissertation_id, reason, related_id, details)
+    VALUES (%s, %s, %s, %s)
+    ON CONFLICT (dissertation_id, reason) DO NOTHING
+"""
+_SECTIONS_SQL = """
+    INSERT INTO dissertation_sections
+        (dissertation_id, maqsad, ilmiy_yangilik, joriy_qilinish, boshqa, source_url)
+    VALUES (%s, %s, %s, %s, %s, %s)
+    ON CONFLICT (dissertation_id) DO NOTHING
 """
 
 
@@ -764,7 +938,79 @@ def _item_values(item, institution_id=None):
         item.get("Yetakchi tashkilot", ""),     # yetakchi_tashkilot
         item.get("Havola", ""),                 # link
         item.get("Yonalish", ""),               # yonalish
+        item.get("Ixtisoslik nomi", "") or None,   # ixtisoslik_nomi ("shifr – nom" dan)
+        item.get("Ism kaliti", "") or None,     # name_key
+        item.get("Raqam kaliti", "") or None,   # reg_key
+        bool(item.get("Eski tizim")),           # eski_tizim
     )
+
+
+def _same_date(a, b):
+    return (a or "").strip() == (b or "").strip()
+
+
+def _announcement_order(sana, oak_id):
+    """E'lonlarni vaqt bo'yicha solishtirish kaliti: (sana, oak_id)."""
+    m = re.match(r"\s*(\d{1,2})\.(\d{1,2})\.(\d{4})", str(sana or ""))
+    date = (int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else (0, 0, 0)
+    digits = re.sub(r"\D", "", str(oak_id or ""))
+    return date, int(digits) if digits else 0
+
+
+def find_related(cur, item):
+    """Shu odam + shu ro'yxat raqamli bazadagi qator.
+
+    (id, munosabat, yangi_keyinroqmi) yoki (None, None, True) qaytaradi.
+    munosabat: 'dublikat' — e'lon sanasi ham bir xil; 'qayta_elon' — sana boshqa.
+    yangi_keyinroqmi: yangi e'lon topilgan qatordan keyin chiqqanmi (sana, so'ng
+      oak_id bo'yicha). Ro'yxat yangidan eskiga o'qiladi, shuning uchun uzilishdan
+      keyin eskiroq e'lon bazaga keyinroq tushishi mumkin — belgi doim KEYINGI
+      e'longa qo'yiladi.
+    Kalitlardan biri bo'sh bo'lsa qidirilmaydi (raqamning o'zi yetarli emas:
+    manbada bitta raqam turli odamlarda uchraydi).
+    """
+    name_key, number_key = item.get("Ism kaliti"), item.get("Raqam kaliti")
+    if not name_key or not number_key:
+        return None, None, True
+    cur.execute(_RELATED_SQL, (name_key, number_key, str(item.get("ID", ""))))
+    row = cur.fetchone()
+    if not row:
+        return None, None, True
+    relation = "dublikat" if _same_date(row[1], item.get("Sana")) else "qayta_elon"
+    new_is_later = (_announcement_order(item.get("Sana"), item.get("ID"))
+                    >= _announcement_order(row[1], row[2] if len(row) > 2 else ""))
+    return row[0], relation, new_is_later
+
+
+def _queue_review(cur, new_id, item, related_id, relation, new_is_later=True):
+    """Qo'shilgan qatorni navbatga yozadi: daraja ziddiyati va/yoki takror.
+
+    Takrorda belgi (related_id, relation_kind) va navbat yozuvi keyinroq
+    chiqqan e'longa tegishli; u avvalgisiga ishora qiladi."""
+    if item.get("Daraja sabab"):
+        cur.execute(_REVIEW_SQL, (new_id, item["Daraja sabab"], None, json.dumps({
+            "sarlavha": item.get("Sarlavha", ""),
+            "sarlavhadagi_daraja": item.get("Daraja sarlavhada", ""),
+            "raqamdagi_daraja": item.get("Daraja raqamda", ""),
+            "mavzu_raqami": item.get("Royxat raqami", ""),
+        }, ensure_ascii=False)))
+    if related_id:
+        later_id, earlier_id = (new_id, related_id) if new_is_later else (related_id, new_id)
+        cur.execute("UPDATE dissertations SET related_id = %s, relation_kind = %s "
+                    "WHERE id = %s AND related_id IS NULL", (earlier_id, relation, later_id))
+        cur.execute(_REVIEW_SQL, (later_id, relation, earlier_id, json.dumps({
+            "name_key": item.get("Ism kaliti", ""), "reg_key": item.get("Raqam kaliti", ""),
+            "sana": item.get("Sana", ""),
+        }, ensure_ascii=False)))
+        if relation == "dublikat":
+            # Mavjud admin navbati (/admin/data-quality/duplicates) ham ko'rsin.
+            a, b = sorted((related_id, new_id))
+            cur.execute(
+                "INSERT INTO duplicate_candidates "
+                "(record_type, record_id_1, record_id_2, score, match_level, reasons) "
+                "VALUES ('dissertation', %s, %s, 1, 'exact', %s) "
+                "ON CONFLICT ON CONSTRAINT uq_duplicate_pair DO NOTHING",
+                (a, b, json.dumps(["same person key + registration number + announcement date"])))
 
 
 def db_save_one(conn, item):
@@ -772,6 +1018,9 @@ def db_save_one(conn, item):
 
     (status, new_id) qaytaradi: status — 'added' / 'skip' / 'error';
     new_id — faqat haqiqatan qo'shilgan qatorning dissertations.id si.
+    Takror (shu odam + shu ro'yxat raqami) TASHLANMAYDI: qator qo'shiladi,
+    avvalgisiga bog'lanadi (related_id, relation_kind) va navbatga tushadi;
+    munosabat item["Munosabat"] ga yoziladi ('dublikat' / 'qayta_elon').
     """
     try:
         from institution_identity import resolve_institution
@@ -780,6 +1029,10 @@ def db_save_one(conn, item):
                 cur, item.get("Bajarilgan muassasa"), source='scraper')
             cur.execute(_INSERT_SQL, _item_values(item, institution_id))
             row = cur.fetchone()
+            if row:
+                related_id, relation, new_is_later = find_related(cur, item)
+                item["Munosabat"] = relation
+                _queue_review(cur, row[0], item, related_id, relation, new_is_later)
         conn.commit()
         return ("added", row[0]) if row else ("skip", None)
     except Exception as e:
@@ -798,6 +1051,8 @@ def db_would_insert(conn, item):
             cur.execute("SELECT 1 FROM dissertations WHERE oak_id = %s",
                         (str(item.get("ID", "")),))
             exists = cur.fetchone() is not None
+            if not exists:
+                _, item["Munosabat"], _ = find_related(cur, item)
         conn.rollback()
         return "skip" if exists else "added"
     except Exception as e:
@@ -896,17 +1151,19 @@ def _build_record(item, parsed):
     if not olim and item.get("person"):
         olim = person_field_value(re.sub(r"(нинг|ни)$", "", fix_homoglyphs(item["person"]).strip()))
 
-    # Daraja: avval sarlavhadan, keyin API "degree", keyin e'lonning o'z matnidan.
-    api_degree = item.get("degree") if item.get("degree") in ("PhD", "DSc") else ""
-    daraja = degree_from_title(title) or api_degree or parsed.get("daraja", "")
-    if not daraja:
-        text = title + " " + parsed.get("mavzu", "")
-        if any(x in text for x in ["фалсафа доктори", "falsafa doktori", "(PhD)", "PhD/"]):
-            daraja = "PhD"
-        elif any(x in text for x in ["фан доктори", "fan doktori", "(DSc)", "DSc/"]):
-            daraja = "DSc"
-    
+    # Daraja: faqat sarlavha va ro'yxat raqami (resolve_degree). E'lon matni
+    # va API "degree" maydoni ishlatilmaydi.
+    daraja, daraja_sabab = resolve_degree(title, parsed["ro_yxat_raqami"])
+
     return {
+        "Daraja sabab": daraja_sabab,                    # None / daraja_zid / daraja_yoq
+        "Daraja sarlavhada": degree_from_title(title),
+        "Daraja raqamda": reg_degree(parsed["ro_yxat_raqami"]),
+        # 2017 gacha bo'lgan bir bosqichli doktorlik ("докторлик диссертацияси").
+        "Eski tizim": is_old_system(title, parsed["ro_yxat_raqami"]),
+        "Ixtisoslik nomi": parsed.get("ixtisoslik_nomi", ""),
+        "Ism kaliti": person_key(olim),
+        "Raqam kaliti": reg_key(parsed["ro_yxat_raqami"]),
         "ID": item["id"],
         "Sana": item["date"],
         "Sarlavha": title,           # To'liq sarlavha (log uchun)

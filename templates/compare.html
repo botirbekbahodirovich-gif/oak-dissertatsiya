@@ -133,6 +133,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% include "partials/paywall_assets.html" %}
 <script>
 var STOP = ['va','uchun','ning','da','ni','ga','dan','bilan',"bo'lgan",'ham','bu','shu','bir','har',"o'z",'esa','yoki','lekin','chunki','haqida','orqali','asosida',"bo'yicha","to'g'risida",'rivojlantirish','takomillashtirish','shakllantirish','metodikasi','tahlili','masalalari'];
 var keywords = [];
@@ -279,12 +280,32 @@ function showMore() {
 }
 
 function runAI(mavzu, similar) {
+  var body = document.getElementById('ai-body');
+  function loginPrompt() {
+    body.innerHTML = '<div class="ai-unlock"><a href="/login?next=/compare">AI tahlil uchun tizimga kiring</a></div>';
+  }
+  // AI baho — Premium imkoniyati. Mehmon uchun so'rov yuborilmaydi (server ham 401 qaytaradi);
+  // sahifa va AI'siz qidiruv hammaga ochiq.
+  if (!IS_LOGGED_IN) { loginPrompt(); return; }
   fetch('/api/mavzu-tahlili/ai', {
     method: 'POST', headers: window.oakCsrfHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ mavzu: mavzu, similar_topics: similar })
-  }).then(function (r) { return r.json(); }).then(function (d) {
+  }).then(function (r) {
+    return r.json().then(function (d) { return { status: r.status, data: d }; });
+  }).then(function (res) {
+    var d = res.data || {};
+    if (res.status === 401) { loginPrompt(); return; }
+    if (res.status === 402) {
+      body.innerHTML = '<div class="ai-unlock"><p>' + escapeHtml(d.message || 'Bu tahlil Premium tarifida ochiladi.') + '</p>' +
+        '<button type="button" class="ol-btn ol-btn--secondary" id="ai-paywall-btn">Premium tariflarini ko\'rish</button></div>';
+      document.getElementById('ai-paywall-btn').addEventListener('click', function () {
+        if (window.showPaywall) { window.showPaywall(d.paywall || { feature_name: 'Mavzu noyobligi — AI baho' }); }
+        else { window.location.href = '/premium'; }
+      });
+      return;
+    }
     if (d.error) {
-      document.getElementById('ai-body').innerHTML = '<div class="empty">' + escapeHtml(d.error) + '</div>';
+      body.innerHTML = '<div class="empty">' + escapeHtml(d.error) + '</div>';
       return;
     }
     var score = d.uniqueness_score || 0;
@@ -292,23 +313,14 @@ function runAI(mavzu, similar) {
     var lbl = score <= 3 ? "Juda o'xshash mavzular ko'p" : (score <= 6 ? "O'rtacha" : "Noyob mavzu");
     var html = '<div class="uniq"><div class="uniq-num ' + cls + '">' + score + '<span style="font-size:1rem;color:var(--color-text-secondary);">/10</span></div><div class="uniq-lbl">' + lbl + '</div></div>';
     var analysis = d.analysis || '';
-    if (IS_LOGGED_IN) {
-      if (analysis) html += '<div class="ai-text">' + escapeHtml(analysis) + '</div>';
-      var sugg = (d.suggestions || []).concat(d.angles || []);
-      if (sugg.length) {
-        html += '<ul class="ai-sugg">' + sugg.map(function (s) { return '<li><span class="ic"><i class="bi bi-check-circle" aria-hidden="true"></i></span><span>' + escapeHtml(s) + '</span></li>'; }).join('') + '</ul>';
-      }
-    } else {
-      // freemium: show first ~200 chars, blur the next chunk
-      html += '<div class="ai-text">' + escapeHtml(analysis.slice(0, 200)) + (analysis.length > 200 ? '…' : '') + '</div>';
-      if (analysis.length > 200) {
-        html += '<div class="ai-text ai-blur">' + escapeHtml(analysis.slice(200, 500)) + '</div>';
-      }
-      html += '<div class="ai-unlock"><a href="/cabinet/login?next=/compare">AI tahlilni to\'liq ko\'rish uchun kiring</a></div>';
+    if (analysis) html += '<div class="ai-text">' + escapeHtml(analysis) + '</div>';
+    var sugg = (d.suggestions || []).concat(d.angles || []);
+    if (sugg.length) {
+      html += '<ul class="ai-sugg">' + sugg.map(function (s) { return '<li><span class="ic"><i class="bi bi-check-circle" aria-hidden="true"></i></span><span>' + escapeHtml(s) + '</span></li>'; }).join('') + '</ul>';
     }
-    document.getElementById('ai-body').innerHTML = html;
+    body.innerHTML = html;
   }).catch(function () {
-    document.getElementById('ai-body').innerHTML = '<div class="empty">AI tahlilni olishda xatolik.</div>';
+    body.innerHTML = '<div class="empty">AI tahlilni olishda xatolik.</div>';
   });
 }
 </script>

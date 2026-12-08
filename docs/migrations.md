@@ -37,7 +37,7 @@ request of each worker. Problems that caused:
 They are now `migrations/000_runtime_schema_baseline.sql`. It was produced by
 running the old runtime functions against an empty PostgreSQL database until no
 new statement succeeded, so it reproduces exactly what the old code built:
-`000` + `001…024` + `add_*.sql` on an empty database gives a `pg_dump
+`000` + `001…032` + `add_*.sql` on an empty database gives a `pg_dump
 --schema-only` identical to the old runtime code + migrations.
 
 What stayed in the code is data upkeep, not schema (each runs once per worker):

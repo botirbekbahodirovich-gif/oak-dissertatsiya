@@ -123,6 +123,13 @@ def _ensure_account(role):
                     'VALUES (%s, %s, %s, %s, %s) RETURNING id',
                     (username, email, pw, is_admin, is_premium))
                 user_id = cur.fetchone()[0]
+            if is_premium:
+                # Premium is decided by an unexpired entitlement only; the
+                # users.is_premium flag is no longer read. Keep the test
+                # account on a rolling monthly term.
+                from blueprints.payments import grant_premium, premium_plan
+                if premium_plan(user_id, cur) is None:
+                    grant_premium(cur, user_id, 'month')
         conn.commit()
         return user_id, username, email, is_admin
     finally:

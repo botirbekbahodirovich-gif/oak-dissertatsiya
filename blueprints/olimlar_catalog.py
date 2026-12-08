@@ -545,6 +545,9 @@ def api_olimlar():
 
     items = _sort_items(_apply_filters(cache['data'], filters), sort)
     total = len(items)
+    if page == 1 and (filters.get('q') or '').strip():
+        from utils.search_log import log_search
+        log_search('olim', filters.get('q'), total)     # anonim: matn, tur, natijalar soni
     follows = _user_follows()
     facets = _compute_facets(items)
     top = [_scholar_public(s, follows) for s in _sort_items(items, 'students')[:5]]

@@ -83,6 +83,7 @@
   <div class="rk-source">
     <span>Ma'lumot manbasi: <a href="https://uz.h-index.com" target="_blank" rel="noopener nofollow">{{ source_name }}</a></span>
     {% if latest_date %}<span>· holat: <b id="rk-snap-label">{{ latest_date }}</b></span>{% endif %}
+    {% if last_import_date %}<span>· oxirgi import: <b>{{ last_import_date }}</b></span>{% endif %}
     <span class="rk-snap" id="rk-snap-box" style="{% if not has_data %}display:none;{% endif %};">
       <label class="rk-lbl" for="rk-snap-sel" style="margin:0;">Snapshot:</label>
       <select id="rk-snap-sel"></select>
