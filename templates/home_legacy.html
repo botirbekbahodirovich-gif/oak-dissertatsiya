@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "ad_macros.html" import ad_banner %}
 {% block title %}Olimlar.uz — Olimlar uchun yagona tadqiqot ma'lumotlar bazasi{% endblock %}
-{% block meta_description %}Olimlar.uz — O'zbekistondagi eng katta ilmiy-tadqiqot ma'lumotlar bazasi. 29,000+ dissertatsiya, tadqiqotchi profillari, mavzu tahlili, AI yordamchi.{% endblock %}
+{% block meta_description %}Olimlar.uz — O'zbekistondagi eng katta ilmiy-tadqiqot ma'lumotlar bazasi. 29 000+ dissertatsiya, tadqiqotchi profillari, mavzu tahlili, AI yordamchi.{% endblock %}
 {% block og_title %}Olimlar.uz — Olimlar uchun barcha qulayliklar{% endblock %}
 
 {% block extra_head %}
@@ -313,7 +313,7 @@ html { scroll-behavior: smooth; }
         O'zbekistonda birinchi ilmiy-tadqiqot platformasi
       </div>
       <h1 class="hero-h1">Olimlar uchun yagona interaktiv tadqiqot ma'lumotlar bazasi</h1>
-      <p class="hero-p">29,000+ dissertatsiya, tadqiqotchi profillari, mavzu tahlili, AI yordamchi — hammasi bir joyda.</p>
+      <p class="hero-p">29 000+ dissertatsiya, tadqiqotchi profillari, mavzu tahlili, AI yordamchi — hammasi bir joyda.</p>
       <div class="hero-free">● Barcha asosiy imkoniyatlardan foydalanish bepul.</div>
       <a href="/data" class="btn-cta">Dissertatsiyalarni ko'rish →</a>
       <div class="trust-row">
@@ -323,7 +323,7 @@ html { scroll-behavior: smooth; }
           <div class="av av-3">👩‍🏫</div>
           <div class="av av-4">🎓</div>
         </div>
-        <span class="trust-text"><b>1,200+</b> tadqiqotchi ishlatmoqda</span>
+        <span class="trust-text"><b>1 200+</b> tadqiqotchi ishlatmoqda</span>
         <span class="stars">★★★★☆</span>
       </div>
     </div>
@@ -677,7 +677,7 @@ html { scroll-behavior: smooth; }
       <div class="av av-1">📚</div>
       <div class="av av-2">🔬</div>
     </div>
-    <div class="final-text"><b>25,800+</b> olim ma'lumotlari bazada</div>
+    <div class="final-text"><b>25 800+</b> olim ma'lumotlari bazada</div>
     <a href="/data" class="btn-cta green">Bepul boshlash →</a>
   </div>
 </section>
@@ -741,7 +741,7 @@ html { scroll-behavior: smooth; }
       if (!startT) startT = ts;
       var p = Math.min((ts - startT) / dur, 1);
       var val = Math.floor(ease(p) * target);
-      el.textContent = val.toLocaleString('uz') + (p >= 1 ? '+' : '');
+      el.textContent = window.olimlarFormatNumber(val) + (p >= 1 ? '+' : '');
       if (p < 1) requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);

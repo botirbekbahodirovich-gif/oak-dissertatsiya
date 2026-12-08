@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "ad_macros.html" import ad_banner %}
 {% block title %}Olimlar.uz — Jadvali{% endblock %}
-{% block meta_description %}29,000+ dissertatsiya ma'lumotlar jadvali. Qidiruv, filtr, PhD/DSc statistika.{% endblock %}
+{% block meta_description %}29 000+ dissertatsiya ma'lumotlar jadvali. Qidiruv, filtr, PhD/DSc statistika.{% endblock %}
 {% block extra_head %}
 <style>
   .entity-link { color:var(--oak-accent) !important; text-decoration:none; }
@@ -719,11 +719,11 @@
     const term = currentFilters.search.trim();
     const start = total ? (page - 1) * PER_PAGE + 1 : 0;
     const end = Math.min(page * PER_PAGE, total);
-    const info = total ? `${start}–${end} / ${total.toLocaleString('uz')} ta` : '';
+    const info = total ? `${window.olimlarFormatNumber(start)}–${window.olimlarFormatNumber(end)} / ${window.olimlarFormatNumber(total)} ta` : '';
     document.getElementById('top-pagination-info').textContent = info;
     const infoEl = document.getElementById('result-info');
     if (!infoEl) return;
-    const n = `<strong>${total.toLocaleString('uz')}</strong>`;
+    const n = `<strong>${window.olimlarFormatNumber(total)}</strong>`;
     infoEl.innerHTML = term.length >= 2
       ? `${n} ta natija topildi: <span class="search-term">"${escHtml(term)}"</span>`
       : `Topildi: ${n} ta natija`;
@@ -739,7 +739,7 @@
     if (winEnd - winStart < 4) winStart = Math.max(1, winEnd - 4);
     const btn = (label, pg, disabled, active) =>
       `<button class="pg-btn${active?' active':''}" data-pg="${pg}" ${disabled?'disabled':''} aria-label="${label}">${label}</button>`;
-    let html = `<span class="pg-info">${start}–${end} / ${total.toLocaleString('uz')} ta natija</span>`;
+    let html = `<span class="pg-info">${window.olimlarFormatNumber(start)}–${window.olimlarFormatNumber(end)} / ${window.olimlarFormatNumber(total)} ta natija</span>`;
     html += btn('←', page - 1, page <= 1, false);
     if (winStart > 1) { html += btn('1', 1, false, false); if (winStart > 2) html += `<span class="pg-info">…</span>`; }
     for (let p = winStart; p <= winEnd; p++) html += btn(p, p, false, p === page);
@@ -997,13 +997,13 @@
       html += '</div>';
     }
     if (data.rahbar_count > 0) {
-      html += `<div><span style="color:var(--color-action);font-weight:600;"><i class="bi bi-person-badge"></i> Ilmiy rahbar:</span><br><span style="color:var(--color-text-primary);">${data.rahbar_count.toLocaleString('uz')} ta shogird chiqargan</span></div>`;
+      html += `<div><span style="color:var(--color-action);font-weight:600;"><i class="bi bi-person-badge"></i> Ilmiy rahbar:</span><br><span style="color:var(--color-text-primary);">${window.olimlarFormatNumber(data.rahbar_count)} ta shogird chiqargan</span></div>`;
     }
     if (data.opponent_count > 0) {
       html += `<div><span style="color:var(--color-action);font-weight:600;"><i class="bi bi-person-lines-fill"></i> Opponent:</span><br>` +
         `<a href="#table-panel" onclick="document.querySelector('.table-panel')?.scrollIntoView({behavior:'smooth'});return false;" ` +
         `style="color:var(--color-action);font-size:13px;text-decoration:underline;cursor:pointer;">` +
-        `${data.opponent_count.toLocaleString('uz')} ta himoyada ishtirok etgan` +
+        `${window.olimlarFormatNumber(data.opponent_count)} ta himoyada ishtirok etgan` +
         `</a> <span style="color:var(--color-text-secondary);font-size:11px;">(↓ opponent belgisi bilan ko'rsatilgan)</span></div>`;
     }
     html += '</div>';
@@ -1029,10 +1029,10 @@
       fetch('/search-summary?search=' + q, { signal: sig }).then(r => r.json())
     ]).then(([stats, summary]) => {
       const bar = document.getElementById('search-stats');
-      document.getElementById('ss-total').textContent  = (stats.total  || 0).toLocaleString('uz');
-      document.getElementById('ss-olim').textContent   = (stats.olim   || 0).toLocaleString('uz');
-      document.getElementById('ss-mavzu').textContent  = (stats.mavzu  || 0).toLocaleString('uz');
-      document.getElementById('ss-rahbar').textContent = (stats.rahbar || 0).toLocaleString('uz');
+      document.getElementById('ss-total').textContent  = window.olimlarFormatNumber(stats.total || 0);
+      document.getElementById('ss-olim').textContent   = window.olimlarFormatNumber(stats.olim || 0);
+      document.getElementById('ss-mavzu').textContent  = window.olimlarFormatNumber(stats.mavzu || 0);
+      document.getElementById('ss-rahbar').textContent = window.olimlarFormatNumber(stats.rahbar || 0);
       if (bar) bar.style.display = '';
       renderSummary(summary);
     }).catch(e => { if (e.name !== 'AbortError') console.error(e); });
@@ -1075,7 +1075,7 @@
         '<div class="guest-gate-blur" aria-hidden="true">' + card + card + card + '</div>' +
         '<div class="guest-gate-overlay">' +
           '' +
-          '<div class="gg-title">' + (total || 0).toLocaleString('uz') + ' ta dissertatsiya mavjud</div>' +
+          '<div class="gg-title">' + window.olimlarFormatNumber(total || 0) + ' ta dissertatsiya mavjud</div>' +
           '<div class="gg-sub">Barchasini ko\'rish uchun bepul ro\'yxatdan o\'ting</div>' +
           '<a href="/register" class="gg-btn" onclick="if(window.releaseGuestFreeze)window.releaseGuestFreeze();">Ro\'yxatdan o\'tish →</a>' +
           '<div class="gg-small">Google yoki Telegram orqali 5 soniyada</div>' +
@@ -1335,7 +1335,7 @@
       const label = kind === 'daraja' ? (it.value === 'PHD' ? 'PhD' : 'DSc') : it.value;
       return `<label class="facet-opt"><input type="checkbox" data-fv="${escHtml(it.value)}" ${checked ? 'checked' : ''}>` +
         `<span class="fo-label" title="${escHtml(label)}">${escHtml(label)}</span>` +
-        `<span class="fo-count">${(it.count || 0).toLocaleString('uz')}</span></label>`;
+        `<span class="fo-count">${window.olimlarFormatNumber(it.count || 0)}</span></label>`;
     }).join('') || '<div style="color:var(--color-text-secondary);font-size:0.78rem;">—</div>';
     host.querySelectorAll('input[data-fv]').forEach(cb => {
       cb.addEventListener('change', () => {
@@ -1485,7 +1485,7 @@
         tip.style.display = 'block';
         tip.style.left = (e.clientX + 12) + 'px';
         tip.style.top = (e.clientY - 30) + 'px';
-        tip.textContent = bar.dataset.year + ': ' + (+bar.dataset.count).toLocaleString('uz') + ' ta';
+        tip.textContent = bar.dataset.year + ': ' + window.olimlarFormatNumber(+bar.dataset.count) + ' ta';
       });
       bar.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
       bar.addEventListener('click', () => {
@@ -1541,7 +1541,7 @@
   renderInfo = function(page, total) {
     _origRenderInfo(page, total);
     const btn = document.getElementById('facet-apply-mobile');
-    if (btn) btn.textContent = 'Natijalarni ko\'rsatish (' + total.toLocaleString('uz') + ')';
+    if (btn) btn.textContent = 'Natijalarni ko\'rsatish (' + window.olimlarFormatNumber(total) + ')';
   };
 
   // ── bookmark (Google Scholar "Save") ──
@@ -1677,7 +1677,7 @@
     const container = document.getElementById('cardPagination');
     if (!container) return;
     if (totalPages <= 1) { container.innerHTML = ''; return; }
-    let html = '<span style="color:var(--color-text-secondary);font-size:0.85rem;margin-right:12px;">Sahifa ' + page + ' / ' + totalPages + ' (' + (totalRecords || 0).toLocaleString('uz') + ' ta natija)</span>';
+    let html = '<span style="color:var(--color-text-secondary);font-size:0.85rem;margin-right:12px;">Sahifa ' + page + ' / ' + totalPages + ' (' + window.olimlarFormatNumber(totalRecords || 0) + ' ta natija)</span>';
     if (page > 1) html += '<button class="card-page-btn" data-cpg="' + (page - 1) + '">← Oldingi</button>';
     let start = Math.max(1, page - 2);
     let end = Math.min(totalPages, start + 4);
@@ -1734,7 +1734,7 @@
       const res = await fetch('/stats-json');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      const fmt = n => typeof n === 'number' ? n.toLocaleString('uz') : n;
+      const fmt = n => typeof n === 'number' ? window.olimlarFormatNumber(n) : n;
       document.getElementById('stat-total').textContent       = fmt(data.total);
       document.getElementById('stat-phd').textContent         = fmt(data.phd);
       document.getElementById('stat-dsc').textContent         = fmt(data.dsc);

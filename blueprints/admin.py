@@ -1860,7 +1860,7 @@ def admin_institution_identity_resolve():
         flash("Biriktirishda xatolik yuz berdi.", "error")
     finally:
         conn.close()
-    for key in ('institution_directory', 'university_stats', 'reyting_data_v2'):
+    for key in ('institution_directory', 'university_stats', 'reyting_data_v4'):
         cache.delete(key)
     return redirect(url_for('admin.admin_institutions') + '#identity-review')
 
@@ -1945,7 +1945,7 @@ def admin_institution_identity_create():
         flash("Canonical muassasa yaratishda xatolik.", "error")
     finally:
         conn.close()
-    for key in ('institution_directory', 'university_stats', 'reyting_data_v2'):
+    for key in ('institution_directory', 'university_stats', 'reyting_data_v4'):
         cache.delete(key)
     return redirect(url_for('admin.admin_institutions') + '#identity-review')
 
@@ -2009,7 +2009,7 @@ def admin_institution_identity_merge():
         flash("IDlarni birlashtirishda xatolik.", "error")
     finally:
         conn.close()
-    for key in ('institution_directory', 'university_stats', 'reyting_data_v2'):
+    for key in ('institution_directory', 'university_stats', 'reyting_data_v4'):
         cache.delete(key)
     return redirect(url_for('admin.admin_institutions') + '#identity')
 
@@ -2073,7 +2073,7 @@ def admin_institution_identity_undo(event_id):
         flash("ID mergeni bekor qilishda xatolik.", "error")
     finally:
         conn.close()
-    for key in ('institution_directory', 'university_stats', 'reyting_data_v2'):
+    for key in ('institution_directory', 'university_stats', 'reyting_data_v4'):
         cache.delete(key)
     return redirect(url_for('admin.admin_institutions') + '#identity-history')
 

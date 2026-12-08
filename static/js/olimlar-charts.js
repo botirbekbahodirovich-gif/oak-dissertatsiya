@@ -43,6 +43,9 @@
   function applyDefaults() {
     if (typeof global.Chart === 'undefined') return false;
     var C = global.Chart;
+    // Uzbek Cyrillic numeric conventions use a space for thousands on both
+    // full and reduced browser ICU builds. Chart.js supplies its own precision.
+    C.defaults.locale = 'uz-Cyrl-UZ';
     C.defaults.color = TOKENS.textMuted;
     C.defaults.borderColor = TOKENS.border;
     C.defaults.font.family = "'Inter', system-ui, -apple-system, sans-serif";

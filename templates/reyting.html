@@ -49,9 +49,9 @@
   <p style="color:var(--color-action);margin-bottom:6px;">Tashkilotlar va olimlar — yagona zanjirda. Tashkilot bali = undagi olimlar ballari yig'indisi.</p>
   <div class="ry-stats">
     {% if totals %}
-    <span> Tashkilotlar: <b>{{ totals.orgs }}</b></span>
-    <span> Olimlar: <b>{{ "{:,}".format(totals.scholars).replace(",", " ") }}</b></span>
-    <span> Dissertatsiyalar: <b>{{ "{:,}".format(totals.dissertations).replace(",", " ") }}</b></span>
+    <span> Tashkilotlar: <b>{{ totals.orgs|group_count }}</b></span>
+    <span> Olimlar: <b>{{ totals.scholars|group_count }}</b></span>
+    <span> Dissertatsiyalar: <b>{{ totals.dissertations|group_count }}</b></span>
     {% endif %}
   </div>
 
@@ -147,11 +147,11 @@
         '<td class="ry-rank">' + medal + '</td>' +
         '<td class="ry-name"><a href="/university/' + encodeURIComponent(o.canonical) + '">' + esc(o.latin) + '</a>' +
         '<div class="ry-sub">' + esc(o.region || '') + '</div></td>' +
-        '<td>' + o.scholars + '</td>' +
-        '<td>' + o.diss + '</td>' +
-        '<td><span class="ry-chip dsc">' + o.dsc + '</span></td>' +
-        '<td><span class="ry-chip phd">' + o.phd + '</span></td>' +
-        '<td class="ry-score">' + o.score.toLocaleString() + '</td>' +
+        '<td>' + window.olimlarFormatNumber(o.scholars) + '</td>' +
+        '<td>' + window.olimlarFormatNumber(o.diss) + '</td>' +
+        '<td><span class="ry-chip dsc">' + window.olimlarFormatNumber(o.dsc) + '</span></td>' +
+        '<td><span class="ry-chip phd">' + window.olimlarFormatNumber(o.phd) + '</span></td>' +
+        '<td class="ry-score">' + window.olimlarFormatNumber(o.score) + '</td>' +
         '<td><button class="ry-orgbtn" data-org="' + esc(o.canonical) + '">Olimlari →</button></td>';
       tb.appendChild(tr);
     });
@@ -173,9 +173,9 @@
     items.forEach(function (s) {
       var medal = s.rank === 1 ? '' : s.rank === 2 ? '' : s.rank === 3 ? '' : '#' + s.rank;
       var deg = '';
-      if (s.dsc) deg += '<span class="ry-chip dsc">DSc×' + s.dsc + '</span> ';
-      if (s.phd) deg += '<span class="ry-chip phd">PhD×' + s.phd + '</span> ';
-      if (s.other) deg += '<span class="ry-chip">boshqa×' + s.other + '</span>';
+      if (s.dsc) deg += '<span class="ry-chip dsc">DSc×' + window.olimlarFormatNumber(s.dsc) + '</span> ';
+      if (s.phd) deg += '<span class="ry-chip phd">PhD×' + window.olimlarFormatNumber(s.phd) + '</span> ';
+      if (s.other) deg += '<span class="ry-chip">boshqa×' + window.olimlarFormatNumber(s.other) + '</span>';
       var orgLine = s.org
         ? '<div class="ry-sub"><a href="/university/' + encodeURIComponent(s.org) + '"> ' + esc(s.org_latin) +
           (s.org_rank ? ' <span class="ry-chip">reytingda #' + s.org_rank + '</span>' : '') + '</a></div>'
@@ -185,9 +185,9 @@
         '<td class="ry-rank">' + medal + '</td>' +
         '<td class="ry-name"><a href="/olim/' + encodeURIComponent(s.name) + '">' + esc(s.name) + '</a>' + orgLine + '</td>' +
         '<td>' + (deg || '—') + '</td>' +
-        '<td>' + s.rahbarlik + '</td>' +
-        '<td>' + s.opponentlik + '</td>' +
-        '<td class="ry-score">' + s.score.toLocaleString() + '</td>';
+        '<td>' + window.olimlarFormatNumber(s.rahbarlik) + '</td>' +
+        '<td>' + window.olimlarFormatNumber(s.opponentlik) + '</td>' +
+        '<td class="ry-score">' + window.olimlarFormatNumber(s.score) + '</td>';
       tb.appendChild(tr);
     });
   }

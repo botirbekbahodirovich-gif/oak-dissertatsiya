@@ -20,16 +20,10 @@ from typing import Iterable, List, Mapping, Optional
 
 from data_quality import models as M
 from data_quality import normalizers as N
+from utils.oak_person_fields import is_person_field_label
 
 RECORD_TYPE = "dissertation"
 
-# Supervisor placeholder templates left over from the OAK source (mirrors
-# scripts/flag_data_quality.py). A supervisor value that is only a template is
-# effectively missing.
-_SUPERVISOR_PLACEHOLDERS = (
-    "ф.и.ш", "f.i.sh", "ф.и.о", "фиш",
-    "ининг ф", "ининг f", "нинг ф.и", "нинг f.i",
-)
 # Some source rows contain only an academic degree where a person's name is
 # expected, e.g. "педагогика фанлари доктори (DSc)". Match the whole value so a
 # real name followed by a degree is not mistaken for a placeholder.
@@ -66,8 +60,7 @@ def is_placeholder_supervisor(v) -> bool:
     if _blank(v):
         return False
     value = N.normalize_whitespace(str(v))
-    low = value.lower()
-    return (any(p in low for p in _SUPERVISOR_PLACEHOLDERS)
+    return (is_person_field_label(value)
             or _SUPERVISOR_DEGREE_ONLY.fullmatch(value) is not None)
 
 
@@ -106,9 +99,9 @@ def validate_record(record: Mapping, today: Optional[date] = None) -> List[M.Iss
     daraja = record.get("daraja")
 
     # ── Completeness ───────────────────────────────────────────────────────
-    if _blank(olim):
+    if _blank(olim) or is_person_field_label(str(olim)):
         issues.append(_mk(rid, "olim", M.MISSING_AUTHOR, M.SEVERITY_CRITICAL,
-                          "Muallif (olim) bo‘sh"))
+                          "Muallif ismi ko‘rsatilmagan", original=olim))
     if _blank(mavzu):
         issues.append(_mk(rid, "mavzu", M.MISSING_TITLE, M.SEVERITY_CRITICAL,
                           "Mavzu bo‘sh"))

@@ -178,7 +178,7 @@
     if (res) {
       var from = total ? (page - 1) * 12 + 1 : 0;
       var to = Math.min(page * 12, total);
-      res.textContent = 'Natijalar: ' + from + '-' + to + ' / ' + total;
+      res.textContent = 'Natijalar: ' + window.olimlarFormatNumber(from) + '-' + window.olimlarFormatNumber(to) + ' / ' + window.olimlarFormatNumber(total);
     }
   }
 

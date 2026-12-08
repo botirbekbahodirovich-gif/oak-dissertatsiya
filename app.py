@@ -2,6 +2,7 @@ import os
 from dotenv import load_dotenv
 from flask_wtf.csrf import CSRFProtect
 import bcrypt
+from institutions import INSTITUTION_CATEGORIES, transliterate_display
 from flask import Flask, render_template, redirect, url_for, jsonify, request, abort, flash
 from urllib.parse import urlparse, quote
 from flask_login import (LoginManager, UserMixin, logout_user,
@@ -517,6 +518,7 @@ app.config.update(
 # ── Fix 5.3: scholar avatar + patronymic normalization ──────────────────────
 import re as _re_util
 from utils.olim_photos import matched_photo_url
+from utils.oak_person_fields import is_person_field_label
 
 DEFAULT_AVATAR = "/static/images/default-avatar.svg"
 
@@ -908,7 +910,7 @@ from seed_data import UNIVERSITY_SEED as _UNIVERSITY_SEED  # full OAK OTM list
 
 def detect_uni_city_region(name):
     """Detect (city, region) for a university from keywords in its name."""
-    n = (name or '').lower()
+    n = transliterate_display(name or '').lower()
     rules = [
         (('buxoro', 'bukhara'),                 ('Buxoro', 'Buxoro')),
         (('andijon', 'andijan'),                ('Andijon', 'Andijon')),
@@ -923,11 +925,12 @@ def detect_uni_city_region(name):
         (('urganch', 'xorazm'),                 ('Urganch', 'Xorazm')),
         (('guliston', 'sirdaryo'),              ('Guliston', 'Sirdaryo')),
         (('chirchiq',),                          ('Chirchiq', 'Toshkent')),
+        (('toshkent', 'tashkent'),               ('Toshkent', 'Toshkent')),
     ]
     for keys, (city, region) in rules:
         if any(k in n for k in keys):
             return city, region
-    return 'Toshkent', 'Toshkent'
+    return '', ''
 
 
 def _seed_norm(name):
@@ -1020,43 +1023,50 @@ def _seed_dev_data():
     """Development-only reference data (survey questions, universities,
     journals). The schema itself lives in migrations/ and is applied with
     `python scripts/migrate.py apply --yes` — the app never runs DDL."""
+    conn = None
     try:
         from data import get_connection
         conn = get_connection()
-        try:
-            with conn.cursor() as cur:
-                cur.execute("SELECT COUNT(*) FROM survey_questions")
-                if (cur.fetchone()[0] or 0) == 0:
-                    _survey_seed = [
-                        ('Platforma sizga maqul kelayaptimi?', 1, 1),
-                        ('Aniq izlaganingizni topa oldingizmi?', 1, 2),
-                        ('Sayt interfeysi qulaymi?', 1, 3),
-                        ('Kurslar bo\'limi sizga maqulmi?', 2, 1),
-                        ('Yangiliklar bo\'limini kuzatib borasizmi?', 2, 2),
-                        ('Portfoliyoingizni shakllantirdingizmi?', 2, 3),
-                        ('AI mavzu tahlili foydali bo\'ldimi?', 3, 1),
-                        ('Ilmiy shajara funksiyasini ko\'rdingizmi?', 3, 2),
-                        ('Platformani boshqalarga tavsiya qilarmidingiz?', 3, 3),
-                        ('Qidiruv natijalaridan qoniqasizmi?', 4, 1),
-                        ('Olim profil sahifasi sizga foydali bo\'ldimi?', 4, 2),
-                        ('Saytda yana nima bo\'lishini xohlaysiz?', 4, 3),
-                        ('Statistika sahifasi tushunarli ekanmi?', 5, 1),
-                        ('Blog maqolalari foydali ekanmi?', 5, 2),
-                        ('Telegram login qulaymi yoki boshqa usul ham kerakmi?', 5, 3),
-                    ]
-                    for _qt, _qg, _qo in _survey_seed:
-                        cur.execute(
-                            "INSERT INTO survey_questions (question_text, question_group, question_order) "
-                            "VALUES (%s, %s, %s)", (_qt, _qg, _qo))
-                cur.execute("UPDATE institution_map SET canonical_name = cyrillic_name "
-                            "WHERE canonical_name IS NULL")
-                _seed_universities(cur)
-                _seed_journals(cur)
-            conn.commit()
-        finally:
-            conn.close()
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM survey_questions")
+            if (cur.fetchone()[0] or 0) == 0:
+                _survey_seed = [
+                    ('Platforma sizga maqul kelayaptimi?', 1, 1),
+                    ('Aniq izlaganingizni topa oldingizmi?', 1, 2),
+                    ('Sayt interfeysi qulaymi?', 1, 3),
+                    ('Kurslar bo\'limi sizga maqulmi?', 2, 1),
+                    ('Yangiliklar bo\'limini kuzatib borasizmi?', 2, 2),
+                    ('Portfoliyoingizni shakllantirdingizmi?', 2, 3),
+                    ('AI mavzu tahlili foydali bo\'ldimi?', 3, 1),
+                    ('Ilmiy shajara funksiyasini ko\'rdingizmi?', 3, 2),
+                    ('Platformani boshqalarga tavsiya qilarmidingiz?', 3, 3),
+                    ('Qidiruv natijalaridan qoniqasizmi?', 4, 1),
+                    ('Olim profil sahifasi sizga foydali bo\'ldimi?', 4, 2),
+                    ('Saytda yana nima bo\'lishini xohlaysiz?', 4, 3),
+                    ('Statistika sahifasi tushunarli ekanmi?', 5, 1),
+                    ('Blog maqolalari foydali ekanmi?', 5, 2),
+                    ('Telegram login qulaymi yoki boshqa usul ham kerakmi?', 5, 3),
+                ]
+                for _qt, _qg, _qo in _survey_seed:
+                    cur.execute(
+                        "INSERT INTO survey_questions (question_text, question_group, question_order) "
+                        "VALUES (%s, %s, %s)", (_qt, _qg, _qo))
+            cur.execute("UPDATE institution_map SET canonical_name = cyrillic_name "
+                        "WHERE canonical_name IS NULL")
+            _seed_universities(cur)
+            _seed_journals(cur)
+        conn.commit()
     except Exception as exc:
+        if conn:
+            conn.rollback()
+        # With a configured database a failed seed is a real error (e.g. the
+        # migrations were not applied) — fail loudly in development.
+        if database_url:
+            raise
         _log_silent(exc)
+    finally:
+        if conn:
+            conn.close()
 
 
 def _seed_blog_posts():
@@ -1151,7 +1161,7 @@ def _placeholder_news():
          "Oliy Attestatsiya Komissiyasi tizimidagi so'nggi o'zgarishlar va e'lonlar haqida ma'lumot."),
         ("AI tadqiqot yordamchisi qo'shildi",
          "Endi sun'iy intellekt yordamida mavzu tanlash va adabiyotlar tahlilini amalga oshirish mumkin."),
-        ("29,000+ dissertatsiya bazaga yuklandi",
+        ("29 000+ dissertatsiya bazaga yuklandi",
          "Platformaga 29 mingdan ortiq dissertatsiya himoyasi haqida to'liq ma'lumot qo'shildi."),
     ]
     return [{
@@ -1189,9 +1199,10 @@ def get_homepage_stats():
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT COUNT(*), "
-                    "COUNT(DISTINCT NULLIF(TRIM(olim), '')), "
-                    "COUNT(DISTINCT NULLIF(TRIM(muassasa), '')) "
-                    "FROM dissertations")
+                    "COUNT(DISTINCT NULLIF(TRIM(d.olim), '')), COUNT(DISTINCT i.id) "
+                    "FROM dissertations d LEFT JOIN institutions i "
+                    "ON i.id = d.institution_id AND i.is_active AND i.merged_into_id IS NULL "
+                    "WHERE d.merged_into_id IS NULL")
                 row = cur.fetchone() or (0, 0, 0)
                 stats["dissertations"] = row[0] or 0
                 stats["researchers"] = row[1] or 0
@@ -1242,7 +1253,7 @@ def home():
                 cur.execute(
                     "SELECT id, olim, mavzu, daraja, sana, ixtisoslik "
                     "FROM dissertations "
-                    "WHERE mavzu IS NOT NULL AND TRIM(mavzu) != '' "
+                    "WHERE merged_into_id IS NULL AND mavzu IS NOT NULL AND TRIM(mavzu) != '' "
                     f"ORDER BY {sana_key} DESC NULLS LAST, id DESC LIMIT 4")
                 cols = [d[0] for d in cur.description]
                 for row in (dict(zip(cols, r)) for r in cur.fetchall()):
@@ -1557,7 +1568,7 @@ def _collab_index():
                     if len(n) < 4:
                         return ''
                     low = n.lower()
-                    if 'ф.и.ш' in low or 'f.i.sh' in low or low in ('номаълум', "noma'lum"):
+                    if is_person_field_label(n) or low in ('номаълум', "noma'lum"):
                         return ''
                     return n
                 for olim, daraja, rahbar, o1, o2, o3, ixt, muas, sana in cur.fetchall():
@@ -3536,29 +3547,29 @@ UZ_REGIONS = {
     'Surxondaryo': ['Сурхандар', 'Сурхондар', 'Surxondaryo', 'Термез', 'Термиз', 'Termiz'],
     'Jizzax': ['Жиззах', 'Jizzax', 'ЖизДПИ'],
     'Sirdaryo': ['Сырдар', 'Сирдар', 'Sirdaryo', 'Гулистан', 'Гулистон', 'Guliston'],
-    'Xorazm': ['Хорезм', 'Хоразм', 'Xorazm', 'Урганч', 'Ургенч', 'Urgench'],
+    'Xorazm': ['Хорезм', 'Хоразм', 'Xorazm', 'Урганч', 'Ургенч', 'Urgench', 'Urganch'],
     "Qoraqalpog'iston": ['Каракалпак', 'Қорақалпоғ', 'Qoraqalpog', 'Нукус', 'Nukus'],
 }
 
 
 def detect_region(muassasa):
     if not muassasa:
-        return 'Toshkent'
+        return 'Noma’lum'
     ml = muassasa.lower()
     for region, keywords in UZ_REGIONS.items():
         for kw in keywords:
             if kw.lower() in ml:
                 return region
-    return 'Toshkent'
+    return 'Noma’lum'
 
 
 def _compute_heatmap_data():
     """Aggregate dissertations by detected region. Cached 6 hours."""
-    cached = cache.get("heatmap_data_v1")
+    cached = cache.get("heatmap_data_v2")
     if cached is not None:
         return cached
-    import re as _re
-    region_names = list(UZ_REGIONS.keys())
+    from utils.dissertation_stats import DEGREE_SQL, YEAR_SQL
+    region_names = [*UZ_REGIONS, 'Noma’lum']
     regions = {r: {"total": 0, "phd": 0, "dsc": 0, "specialties": {}, "years": {}}
                for r in region_names}
     uni_stats = {}
@@ -3569,36 +3580,27 @@ def _compute_heatmap_data():
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT muassasa, daraja, ixtisoslik, sana FROM dissertations "
-                    "WHERE muassasa IS NOT NULL AND TRIM(muassasa) <> ''")
-                for muassasa, daraja, ixtisoslik, sana in cur.fetchall():
+                    f"SELECT muassasa, {DEGREE_SQL}, ixtisoslik, {YEAR_SQL} FROM dissertations d "
+                    "WHERE merged_into_id IS NULL AND muassasa IS NOT NULL AND TRIM(muassasa) <> ''")
+                for muassasa, degree, ixtisoslik, year in cur.fetchall():
                     region = detect_region(muassasa)
                     R = regions[region]
                     R["total"] += 1
                     total += 1
-                    dl = (daraja or "").upper()
-                    dlow = (daraja or "").lower()
-                    is_phd = ("PHD" in dl or "фан" in dlow)
-                    is_dsc = ("DSC" in dl or "док" in dlow)
-                    if is_phd:
-                        R["phd"] += 1
-                    elif is_dsc:
-                        R["dsc"] += 1
+                    bucket = degree.lower()
+                    if bucket in ('phd', 'dsc'):
+                        R[bucket] += 1
                     uni = (muassasa or "").strip()
                     us = uni_stats.setdefault(
                         uni, {"name": uni, "count": 0, "phd": 0, "dsc": 0, "region": region})
                     us["count"] += 1
-                    if is_phd:
-                        us["phd"] += 1
-                    elif is_dsc:
-                        us["dsc"] += 1
+                    if bucket in ('phd', 'dsc'):
+                        us[bucket] += 1
                     ix = (ixtisoslik or "").strip()
                     if ix:
                         R["specialties"][ix] = R["specialties"].get(ix, 0) + 1
-                    m = _re.search(r"(19|20)\d{2}", sana or "")
-                    if m:
-                        yr = m.group(0)
-                        R["years"][yr] = R["years"].get(yr, 0) + 1
+                    if year:
+                        R["years"][year] = R["years"].get(year, 0) + 1
         finally:
             conn.close()
     except Exception as e:
@@ -3624,7 +3626,7 @@ def _compute_heatmap_data():
     out_regions.sort(key=lambda x: -x["total"])
     top_universities = sorted(uni_stats.values(), key=lambda x: -x["count"])[:20]
     result = {"regions": out_regions, "total": total, "top_universities": top_universities}
-    cache.set("heatmap_data_v1", result, timeout=21600)
+    cache.set("heatmap_data_v2", result, timeout=21600)
     return result
 
 
@@ -3678,7 +3680,8 @@ def get_university_dissertation_stats():
                     clause = " AND ".join(["LOWER(muassasa) LIKE %s"] * len(kws))
                     params = [f"%{k}%" for k in kws]
                     cur.execute(
-                        f"SELECT COUNT(*), COUNT(DISTINCT olim) FROM dissertations WHERE {clause}",
+                        f"SELECT COUNT(*), COUNT(DISTINCT olim) FROM dissertations "
+                        f"WHERE merged_into_id IS NULL AND {clause}",
                         params)
                     r = cur.fetchone()
                     stats[uid] = {'total': r[0] or 0, 'olimlar': r[1] or 0}
@@ -3687,9 +3690,6 @@ def get_university_dissertation_stats():
     except Exception:
         stats = {}
     return stats
-
-
-from institutions import INSTITUTION_CATEGORIES, transliterate_display
 
 
 @cache.cached(timeout=1800, key_prefix='institution_directory')
@@ -3713,7 +3713,7 @@ def get_institution_directory():
                            COUNT(DISTINCT d.olim)       AS olim_count,
                            COUNT(DISTINCT d.ixtisoslik) AS ixt_count
                     FROM institution_map im
-                    LEFT JOIN dissertations d ON TRIM(d.muassasa) = im.cyrillic_name
+                    LEFT JOIN dissertations d ON TRIM(d.muassasa) = im.cyrillic_name AND d.merged_into_id IS NULL
                     WHERE im.is_active = TRUE
                     GROUP BY canon
                     ORDER BY diss_count DESC, canon
@@ -3752,7 +3752,8 @@ def _resolve_institution_redirect(cur, term):
 
     Returns the current canonical name when ``term`` is (a) a raw variant of a
     live canonical, or (b) an old name recorded in institution_renames whose
-    chain resolves to a live canonical. Returns None when ``term`` is already a
+    chain resolves to a live canonical, or (c) a unique active Latin display label.
+    Returns None when ``term`` is already a
     live canonical or cannot be resolved (caller keeps existing behavior)."""
     if not term or _institution_is_canonical(cur, term):
         return None
@@ -3786,10 +3787,20 @@ def _resolve_institution_redirect(cur, term):
         _log_silent(e)
         try:
             cur.execute("ROLLBACK TO SAVEPOINT _ir_chain")
+            cur.execute("RELEASE SAVEPOINT _ir_chain")
         except Exception:
-            pass
-        return None
-    return target
+            return None
+    if target:
+        return target
+    # A Latin display label can belong to more than one institution. Only
+    # redirect when every active matching variant resolves to the same name.
+    cur.execute("SELECT DISTINCT COALESCE(canonical_name, cyrillic_name) "
+                "FROM institution_map WHERE is_active AND LOWER(latin_name) = LOWER(%s) "
+                "LIMIT 2", (term,))
+    matches = cur.fetchall()
+    if len(matches) == 1:
+        return matches[0][0]
+    return None
 
 
 def _find_university(cur, term):

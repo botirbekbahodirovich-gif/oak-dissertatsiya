@@ -153,7 +153,7 @@ def _build_cache():
                 for r in base:
                     name = normalize_unicode(r[0])
                     display = normalize_scholar_name(clean_olim_name(name))
-                    name_problem = scholar_name_issue(display)
+                    name_problem = scholar_name_issue(name) or scholar_name_issue(display)
                     if name_problem:
                         audit.append({
                             'entity': 'scholar', 'value': name,

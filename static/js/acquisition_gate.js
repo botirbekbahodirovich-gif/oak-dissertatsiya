@@ -21,7 +21,7 @@
     if (!modal) return;
     var t = el('lm-title');
     if (t && typeof total === 'number' && total > 0) {
-      t.textContent = total.toLocaleString('uz') + ' ta natija mavjud';
+      t.textContent = window.olimlarFormatNumber(total) + ' ta natija mavjud';
     }
     modal.classList.add('show');
     document.body.style.overflow = 'hidden';

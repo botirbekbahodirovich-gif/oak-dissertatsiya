@@ -248,8 +248,10 @@ class DashboardQueryDbTests(unittest.TestCase):
         article_id = self.make_article('retraction-filter')
         self.cur.execute(
             """INSERT INTO article_metadata_syncs
-                  (article_id, checked_by, change_count, has_retraction_change)
-               VALUES (%s, -999, 1, TRUE) RETURNING id""", (article_id,))
+                  (article_id, checked_by, change_count, has_retraction_change,
+                   article_updated_at_snapshot)
+               VALUES (%s, -999, 1, TRUE, %s) RETURNING id""",
+            (article_id, persistence.get_article_updated_at(self.cur, article_id)))
         rows, _total = persistence.list_dashboard(self.cur, has_retraction=True,
                                                    limit=50, offset=0)
         self.assertTrue(any(r['article_id'] == article_id for r in rows))

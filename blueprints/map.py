@@ -11,7 +11,7 @@ are short, apostrophe-free strings ('Buxoro', 'Fargona', 'Qoraqalpogiston',
 'Toshkent', …) — see `migrate_institutions._REGION_RULES`. We never re-query the
 DB here; we slice the cached structure, so the map is effectively free.
 """
-from flask import Blueprint, jsonify, render_template
+from flask import Blueprint, current_app, jsonify, render_template
 
 map_bp = Blueprint('map', __name__)
 
@@ -43,8 +43,8 @@ def research_map():
 
 @map_bp.route('/api/regions/stats')
 def regions_stats():
-    """Per-region counts keyed by TopoJSON name. Always 200 with every region
-    present (zeros if aggregation fails) so the map still renders."""
+    """Per-region counts keyed by TopoJSON name. Includes every region
+    present for a successful aggregation."""
     # seed every DB region with zeros
     agg = {db: {'researchers': 0, 'dissertations': 0, 'institutions': 0}
            for _uz, db in REGION_MAP.values()}
@@ -59,7 +59,8 @@ def regions_stats():
             a['dissertations'] += o.get('diss', 0)
             a['researchers'] += o.get('scholars', 0)
     except Exception:
-        pass  # degrade to zeros — map renders grey rather than erroring
+        current_app.logger.exception('Regional statistics unavailable')
+        return jsonify(error="Hududiy ma’lumotlarni yuklab bo‘lmadi"), 503
 
     out = {}
     for topo_name, (uz, db) in REGION_MAP.items():

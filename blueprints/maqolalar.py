@@ -361,7 +361,7 @@ def api_search():
         elif used >= FREE_DAILY_LIMIT:
             return jsonify({'error': 'payment_required',
                             'message': "Kunlik limit tugadi. Premium bilan "
-                                       "cheksiz tahlil — 29,000 so'm/oy.",
+                                       "cheksiz tahlil — 29 000 so'm/oy.",
                             'paywall': _PAYWALL_INFO}), 402
 
     # ── OpenAlex: works sahifasi ─────────────────────────────────────────────
