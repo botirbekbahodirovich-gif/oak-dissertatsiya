@@ -23,3 +23,7 @@ Pillow==12.3.0
 rapidfuzz==3.14.5
 # Telegram Login OIDC id_token verification (RS256 signature via JWKS).
 PyJWT[crypto]==2.7.0
+# OAK HTML parsing: scraper.py (server cron 06:00), scripts/daily_scraper.py,
+# scripts/grant_scraper.py, scripts/rescrape_broken_records.py. Ilgari bu yerda
+# yo'q edi — toza o'rnatishda (Dockerfile, deploy.sh) scraper ishga tushmasdi.
+beautifulsoup4==4.15.0
