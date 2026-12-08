@@ -165,10 +165,10 @@
       {% if not current_user.is_authenticated %}
          Qidiruv uchun <a href="/login">tizimga kiring</a> — bepul.
       {% elif is_premium %}
-        <i class="bi bi-star-fill" aria-hidden="true"></i> Premium — cheksiz qidiruv
+        <i class="bi bi-star-fill" aria-hidden="true"></i> Premium — kuniga {{ premium_daily_limit }} tagacha qidiruv
       {% else %}
          Bugun qoldi: <b id="mq-left">{{ searches_left }}</b> / {{ free_daily_limit }} bepul qidiruv
-        · <a href="/premium">Premium — cheksiz</a>
+        · <a href="/premium">Premium tariflari</a>
       {% endif %}
     </div>
 
@@ -249,17 +249,12 @@
 
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="/static/js/paywall.js?v={{ STATIC_VERSION }}"></script>
+{% include "partials/paywall_assets.html" %}
 <script>
 (function () {
   var LOGGED_IN = window.OAK_LOGGED_IN === true;
   var PREFILL = {{ q|tojson }};
-  var PAYWALL_FALLBACK = {
-    feature_name: 'Maqolalar tahlili',
-    benefits: ['Cheksiz maqola qidiruvi va research gap tahlili',
-               "250 mln+ maqola (OpenAlex) bo'yicha filtrlar",
-               'GOST/APA iqtibos va saqlash — cheklovsiz']
-  };
+  var PAYWALL_FALLBACK = {{ paywall_fallback|tojson }};
   var GAP_TEXT = {
     strong: " Kuchli bo'shliq — bu mavzu O'zbekistonda deyarli o'rganilmagan. Research gap katta!",
     medium: " O'rtacha bo'shliq — mavzu O'zbekistonda qisman o'rganilgan.",

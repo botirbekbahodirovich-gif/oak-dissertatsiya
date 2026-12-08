@@ -26,7 +26,8 @@ from flask_login import login_required, current_user
 
 from app import csrf
 from data import get_connection
-from blueprints.payments import user_has_premium, consume_credit, credits_remaining
+from blueprints.payments import (PREMIUM_PLANS, consume_credit, credits_remaining,
+                                 fmt_som, premium_plan, price_som)
 
 try:
     import psycopg2.extras as psycopg2_extras
@@ -36,8 +37,13 @@ except Exception:  # pragma: no cover — psycopg2 always present in prod
 topic_bp = Blueprint('topic_analysis', __name__, url_prefix='/mavzu')
 
 FREE_MONTHLY_LIMIT = 1     # bepul tarif: oyiga 1 ta tahlil (kalendar oy)
-PREMIUM_DAILY_LIMIT = 30   # premium: amalda cheksiz; suiiste'molga qarshi qalqon
+# Premium limiti tarifga bog'liq — blueprints/payments.PREMIUM_PLANS
+# (haftalik: 10 ta / oxirgi 7 kun; oylik va yillik: 30 ta / kalendar oy).
 FREE_SIMILAR_PREVIEW = 3   # bepul natija: faqat top-3 o'xshash ish + foiz
+# topic_analysis_log.result_summary belgilari — to'liq (AI bilan) tahlil EMAS,
+# shuning uchun Premium limitiga sanalmaydi.
+LOCKED_MARK = '[bepul qisqartirilgan natija]'
+AI_FAILED_MARK = '[AI xulosa olinmadi]'
 MAX_TOPIC_LEN = 300
 MIN_TOPIC_LEN = 8
 SIMILAR_LIMIT = 15
@@ -108,12 +114,27 @@ def _count_scalar(row):
     return int(row[0] or 0)
 
 
-def _used_today(cur, user_id):
+def _full_used(cur, user_id, window):
+    """Premium limiti hisobi: shu oynada bajarilgan TO'LIQ (AI xulosali)
+    tahlillar. window: 'week' — oxirgi 7 kun, 'month' — kalendar oy. Bepul
+    qisqartirilgan va AI xato bergan urinishlar sanalmaydi."""
+    since = ("NOW() - INTERVAL '7 days'" if window == 'week'
+             else "date_trunc('month', NOW())")
     cur.execute(
         "SELECT COUNT(*) FROM topic_analysis_log "
-        "WHERE user_id = %s AND created_at >= CURRENT_DATE",
-        (user_id,))
+        f"WHERE user_id = %s AND created_at >= {since} "
+        "AND COALESCE(result_summary, '') NOT IN (%s, %s)",
+        (user_id, LOCKED_MARK, AI_FAILED_MARK))
     return _count_scalar(cur.fetchone())
+
+
+def _premium_quota(cur, user_id, plan):
+    """Premium tarif kvotasi: {limit, used, left, period} (period: 'hafta'/'oy')."""
+    info = PREMIUM_PLANS[plan]
+    used = _full_used(cur, user_id, info['analysis_window'])
+    return {'limit': info['analysis_limit'], 'used': used,
+            'left': max(0, info['analysis_limit'] - used),
+            'period': 'hafta' if info['analysis_window'] == 'week' else 'oy'}
 
 
 def _used_this_month(cur, user_id):
@@ -125,18 +146,25 @@ def _used_this_month(cur, user_id):
     return _count_scalar(cur.fetchone())
 
 
-# Paywall modal ma'lumoti (frontend showPaywall uchun) — narxlar ko'rsatish
-# uchun xolos; haqiqiy narx faqat blueprints/payments.PRICES da.
-_PAYWALL_INFO = {
-    'feature_name': 'AI mavzu tahlili',
-    'one_time_product': 'topic_analysis_1',
-    'one_time_price': 5000,
-    'benefits': [
-        "To'liq AI xulosa va tavsiyalar",
-        "Barcha o'xshash ishlar ro'yxati (top-3 emas)",
-        'Faol rahbarlar va muassasalar statistikasi',
-    ],
-}
+def paywall_info(premium=False):
+    """Paywall modal ma'lumoti (frontend showPaywall uchun). Narx qo'lda
+    yozilmaydi — blueprints/payments.PRODUCTS dan: bepul foydalanuvchiga
+    oddiy dona narxi, tarif limiti tugagan Premium egasiga Premium narxi."""
+    code = 'topic_analysis_1_premium' if premium else 'topic_analysis_1'
+    info = {
+        'feature_name': 'AI mavzu tahlili',
+        'one_time_product': code,
+        'one_time_price': price_som(code),
+        'benefits': [
+            "To'liq AI xulosa va tavsiyalar",
+            "Barcha o'xshash ishlar ro'yxati (top-3 emas)",
+            'Faol rahbarlar va muassasalar statistikasi',
+        ],
+    }
+    if premium:
+        info['sub'] = "Tarif limiti tugadi. Qo'shimcha tahlilni dona sotib olishingiz mumkin:"
+        info['hide_premium'] = True
+    return info
 
 
 def _extract_keywords(topic):
@@ -420,11 +448,26 @@ def _run_ai(topic, similar, stats_text=''):
 def tahlil_page():
     uid = _uid()
     history = _load_history(uid, limit=5)
+    plan, quota = premium_plan(uid), None
+    if plan:
+        try:
+            conn = get_connection()
+            try:
+                cur = conn.cursor()
+                _ensure_schema(cur)
+                quota = _premium_quota(cur, uid, plan)
+                conn.commit()
+            finally:
+                conn.close()
+        except Exception:
+            quota = None
     return render_template('topic_analysis.html',
                            history=history,
-                           is_premium=user_has_premium(uid),
+                           is_premium=plan is not None,
+                           quota=quota,
                            credits=credits_remaining(uid, 'topic_analysis_credit'),
                            free_monthly_limit=FREE_MONTHLY_LIMIT,
+                           paywall_fallback=paywall_info(plan is not None),
                            max_topic_len=MAX_TOPIC_LEN)
 
 
@@ -446,31 +489,43 @@ def tahlil_run():
         _ensure_schema(cur)
 
         # ── Freemium darvoza ─────────────────────────────────────────────
-        # premium → to'liq, cheksiz (kunlik qalqon suiiste'molga qarshi);
+        # premium → to'liq, tarif limiti ichida (haftalik 10 ta/hafta,
+        #           oylik va yillik 30 ta/oy); limitdan keyin — kredit;
         # kredit → to'liq (shu tranzaksiyada atomik yechiladi);
         # bepul oylik limit ichida → QISQARTIRILGAN natija (locked=True);
         # limit tugagan, kredit yo'q → 402 + paywall ma'lumoti.
-        premium = user_has_premium(user_id, cur)
+        plan = premium_plan(user_id, cur)
+        premium = plan is not None
         credit_used = False
         locked = False
+        quota = None
         if premium:
-            if _used_today(cur, user_id) >= PREMIUM_DAILY_LIMIT:
-                return jsonify({
-                    'error': 'rate_limited',
-                    'message': f"Kunlik {PREMIUM_DAILY_LIMIT} ta tahlil chegarasiga "
-                               "yetdingiz. Ertaga davom eting.",
-                }), 429
+            quota = _premium_quota(cur, user_id, plan)
+            if quota['left'] <= 0:
+                # AI xato bersa shu nuqtaga qaytib kredit yechilmagan holga keladi.
+                cur.execute("SAVEPOINT credit_charge")
+                credit_used = consume_credit(user_id, 'topic_analysis_credit', cur)
+                if not credit_used:
+                    one = fmt_som(price_som('topic_analysis_1_premium'))
+                    return jsonify({
+                        'error': 'payment_required',
+                        'message': f"Tarif limiti tugadi ({quota['limit']} ta / "
+                                   f"{quota['period']}). Qo'shimcha tahlil — {one} so'm.",
+                        'paywall': paywall_info(premium=True),
+                    }), 402
         else:
             if _used_this_month(cur, user_id) >= FREE_MONTHLY_LIMIT:
                 # AI xato bersa shu nuqtaga qaytib kredit yechilmagan holga keladi.
                 cur.execute("SAVEPOINT credit_charge")
                 credit_used = consume_credit(user_id, 'topic_analysis_credit', cur)
                 if not credit_used:
+                    one = fmt_som(price_som('topic_analysis_1'))
+                    week = fmt_som(price_som('premium_week'))
                     return jsonify({
                         'error': 'payment_required',
-                        'message': "Bepul oylik limit tugadi. Bitta tahlil — "
-                                   "5,000 so'm yoki Premium — 29,000/oy.",
-                        'paywall': _PAYWALL_INFO,
+                        'message': f"Bepul oylik limit tugadi. Bitta tahlil — {one} so'm "
+                                   f"yoki Premium — haftasiga {week} so'mdan.",
+                        'paywall': paywall_info(premium=False),
                     }), 402
             else:
                 locked = True  # bepul tahlil — top-3 + AI'siz qisqa natija
@@ -524,9 +579,14 @@ def tahlil_run():
         cur.execute(
             "INSERT INTO topic_analysis_log (user_id, topic, result_summary, similar_count) "
             "VALUES (%s, %s, %s, %s) RETURNING created_at",
-            (user_id, topic, (analysis or '[bepul qisqartirilgan natija]')[:2000],
+            (user_id, topic,
+             LOCKED_MARK if locked else AI_FAILED_MARK if ai_failed
+             else (analysis or '')[:2000],
              len(similar)))
         created_at = cur.fetchone()['created_at']
+        if quota and not ai_failed and not credit_used:
+            quota['used'] += 1
+            quota['left'] = max(0, quota['limit'] - quota['used'])
         credits_left = (credits_remaining(user_id, 'topic_analysis_credit', cur)
                         if credit_used else None)
         conn.commit()
@@ -564,7 +624,8 @@ def tahlil_run():
             'credit_used': credit_used,
             'credits_left': credits_left,
             'ai_error': ai_failed,
-            'paywall': _PAYWALL_INFO if locked else None,
+            'quota': quota,
+            'paywall': paywall_info(premium=False) if locked else None,
             'checked_at': created_at.isoformat() if created_at else None,
         })
     except Exception:

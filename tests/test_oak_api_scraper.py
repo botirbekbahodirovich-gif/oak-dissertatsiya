@@ -181,6 +181,7 @@ class MainApiTests(unittest.TestCase):
                 mock.patch.object(scraper, "fetch_list_page",
                                   lambda lst, page: calls.append(page) or pages.get(
                                       page, {"items": []} if page > 1 else None)), \
+                mock.patch.object(scraper, "fetch_item_detail", lambda oak_id: None), \
                 mock.patch.object(scraper, "run_notifications") as notify, \
                 mock.patch.object(scraper, "mark_silently") as mark, \
                 mock.patch.dict(os.environ, env or {}, clear=False):

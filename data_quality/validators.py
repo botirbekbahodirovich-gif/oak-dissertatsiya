@@ -120,7 +120,7 @@ def validate_record(record: Mapping, today: Optional[date] = None) -> List[M.Iss
                           "Ixtisoslik bo‘sh"))
     if _blank(sana):
         issues.append(_mk(rid, "sana", M.MISSING_DATE, M.SEVERITY_WARNING,
-                          "Himoya sanasi bo‘sh"))
+                          "E’lon sanasi bo‘sh"))
     if _blank(rahbar):
         issues.append(_mk(rid, "ilmiy_rahbar", M.MISSING_SUPERVISOR, M.SEVERITY_WARNING,
                           "Ilmiy rahbar bo‘sh"))
@@ -155,14 +155,14 @@ def validate_record(record: Mapping, today: Optional[date] = None) -> List[M.Iss
         iso = N.normalize_date(sana)
         if iso is None:
             issues.append(_mk(rid, "sana", M.INVALID_DATE, M.SEVERITY_WARNING,
-                              "Himoya sanasi tan olinmadi (noto‘g‘ri format)",
+                              "E’lon sanasi tan olinmadi (noto‘g‘ri format)",
                               original=str(sana)))
         else:
             try:
                 y, m, d = (int(x) for x in iso.split("-"))
                 if date(y, m, d) > today:
                     issues.append(_mk(rid, "sana", M.FUTURE_DATE, M.SEVERITY_WARNING,
-                                      "Himoya sanasi kelajakda (mantiqsiz)",
+                                      "E’lon sanasi kelajakda (mantiqsiz)",
                                       original=str(sana), normalized=iso))
             except ValueError:
                 pass

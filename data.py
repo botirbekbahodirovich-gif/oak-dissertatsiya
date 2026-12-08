@@ -262,13 +262,9 @@ def latin_to_cyrillic(text):
     return result
 
 
-# Name-ending patterns for the (approximate) gender filter on the free-form `olim` field.
-_FEMALE_LIKE = ['%овна', '%евна', '%ёвна', '%қизи', '%qizi',
-                '%ова', '%ева', '%ёва', '%ова %', '%ева %', '%ёва %',
-                '%ская', '%цкая', '%ская %', '%цкая %']
-_MALE_LIKE = ['%ович', '%евич', '%ёвич', "%ўғли", "%o'g'li", '%угли', '%уғли',
-              '%ов', '%ев', '%ёв', '%ов %', '%ев %', '%ёв %',
-              '%ский', '%цкий', '%ский %', '%цкий %']
+# The (approximate) gender filter on the free-form `olim` field: utils/gender.py.
+from utils.gender import gender_sql  # noqa: E402
+from utils.search_log import log_search  # noqa: E402
 
 
 def _build_filter_clause(search, daraja, muassasa, ixtisoslik,
@@ -363,9 +359,10 @@ def _build_filter_clause(search, daraja, muassasa, ixtisoslik,
         params.append(f"%{sana_yil}%")
     gender = (gender or '').strip().lower()
     if gender in ('male', 'female'):
-        pats = _MALE_LIKE if gender == 'male' else _FEMALE_LIKE
-        clauses.append("(" + " OR ".join(["LOWER(TRIM(olim)) LIKE %s"] * len(pats)) + ")")
-        params.extend(pats)
+        # utils/gender.py: /stats dagi detect_gender() bilan bir xil qoidalar.
+        g_clause, g_params = gender_sql(gender, 'olim')
+        clauses.append(g_clause)
+        params.extend(g_params)
     clause = " WHERE " + " AND ".join(clauses) if clauses else ""
     return clause, params
 
@@ -704,6 +701,8 @@ def data():
         fan_tarmoqi=fan_tarmoqi, ilmiy_kengash=ilmiy_kengash,
         sana_yil=sana_yil, scope=scope, gender=gender
     )
+    if search and page == 1:
+        log_search('dissertation', search, total)      # anonim: matn, tur, natijalar soni
 
     return jsonify({
         "records": rows,
@@ -989,6 +988,8 @@ def dashboard_search():
                 r['bookmarked'] = r.get('id') in marked
     except Exception:
         rows = []
+    if f['search'] and page == 1:
+        log_search('dissertation', f['search'], total)  # anonim: matn, tur, natijalar soni
     return jsonify({'records': rows, 'total': total, 'page': page,
                     'per_page': per_page, 'total_pages': total_pages,
                     'facets': facets, 'histogram': histogram,
@@ -1649,7 +1650,20 @@ def dissertation(id):
     missing_author = not (row.get('Olim') or '').strip()
     saturation = get_ixtisoslik_saturation(row.get('Ixtisoslik', ''))
     return render_template('dissertation.html', row=row, id=id, saturation=saturation,
-                           missing_author=missing_author)
+                           missing_author=missing_author,
+                           sana_ishonchsiz=is_announcement_date_unreliable(id))
+
+
+def is_announcement_date_unreliable(dissertation_id):
+    """dissertations.sana_ishonchsiz (migration 028): `sana` asl e'lon sanasi
+    emasligi ma'lum (OAK 2026-11-12 da ommaviy ko'chirgan e'lonlar).
+
+    Alohida so'rov: ustun hali qo'shilmagan bazada sahifa ishlashda davom etadi."""
+    try:
+        return bool(_query_scalar(
+            "SELECT sana_ishonchsiz FROM dissertations WHERE id = %s", (dissertation_id,)))
+    except Exception:
+        return False
 
 
 @data_bp.route('/author/<path:name>')
@@ -1748,17 +1762,12 @@ def _extract_olim(title: str) -> str:
     return t[:80].strip()
 
 
-def _extract_daraja(title: str, mavzu: str) -> str:
-    text = (title or '') + ' ' + (mavzu or '')
-    if any(x in text for x in ['фалсафа доктори', 'falsafa doktori', '(PhD)', 'PhD/']):
-        return 'PhD'
-    if any(x in text for x in ['фан доктори', 'fan doktori', '(DSc)', 'DSc/']):
-        return 'DSc'
-    if 'PhD' in text:
-        return 'PhD'
-    if 'DSc' in text:
-        return 'DSc'
-    return ''
+def _extract_daraja(title: str, reg_number: str) -> str:
+    """Daraja faqat sarlavha va ro'yxat raqamidan (utils/oak_degree.py) —
+    scraper.py bilan bir xil qoida. E'lon matni va mijoz yuborgan "Daraja"
+    ishlatilmaydi: ularda kengash kodi ("DSc.03/…") darajani buzgan."""
+    from utils.oak_degree import resolve_degree
+    return resolve_degree(title, reg_number)[0]
 
 
 def _extract_mavzu(mavzu_full: str) -> str:
@@ -1833,7 +1842,7 @@ def oak_ingest():
                 # Extract & clean fields
                 olim     = str(item.get('Olim', '') or '').strip() or _extract_olim(title)
                 mavzu    = _extract_mavzu(mavzu_full)
-                daraja   = _extract_daraja(title, mavzu_full) or str(item.get('Daraja', '') or '').strip()
+                daraja   = _extract_daraja(title, str(item.get('Royxat raqami', '') or ''))
                 ixtisoslik = _extract_ixtisoslik(
                     str(item.get('Ixtisoslik shifrlari', '') or ''),
                     mavzu_full

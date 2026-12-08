@@ -7,7 +7,7 @@ working; endpoints are namespaced under the 'content' blueprint.
 Shared helpers and module constants stay in app.py and are lazy-imported inside
 each view (auth.py / cabinet.py pattern) to avoid circular imports.
 """
-from flask import Blueprint, render_template, request, abort
+from flask import Blueprint, render_template, request, abort, make_response
 from flask_login import current_user
 
 from utils.olim_photos import matched_photo_url
@@ -311,6 +311,13 @@ def universities():
                            categories=INSTITUTION_CATEGORIES)
 
 
+def _university_gone():
+    """410 for an old URL that never was an institution; kept out of indexes."""
+    response = make_response(render_template('errors/410.html'), 410)
+    response.headers['X-Robots-Tag'] = 'noindex'
+    return response
+
+
 @content_bp.route('/university/<path:name>')
 def university_profile(name):
     from urllib.parse import quote
@@ -335,6 +342,16 @@ def university_profile(name):
                 canon = _resolve_institution_redirect(cur, term)
                 if canon:
                     return redirect('/university/' + quote(canon, safe=''), code=301)
+                # Not an institution we know (a council line, a misspelt name):
+                # no LIKE-built look-alike page. 301 when it resolves exactly,
+                # otherwise 410 + noindex. (abort() would be swallowed by the
+                # except below, so the response is returned.)
+                from utils.university_links import has_page_in_db, legacy_target
+                if has_page_in_db(cur, term) is False:
+                    target = legacy_target(cur, term)
+                    if target:
+                        return redirect(target, code=301)
+                    return _university_gone()
                 uni = _find_university(cur, term)
                 # Prefer exact institution_map variant matching so the profile's
                 # counts equal the /universities directory's grouped counts.
