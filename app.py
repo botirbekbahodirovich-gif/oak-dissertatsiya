@@ -1742,7 +1742,7 @@ def _placeholder_news():
          "Oliy Attestatsiya Komissiyasi tizimidagi so'nggi o'zgarishlar va e'lonlar haqida ma'lumot."),
         ("AI tadqiqot yordamchisi qo'shildi",
          "Endi sun'iy intellekt yordamida mavzu tanlash va adabiyotlar tahlilini amalga oshirish mumkin."),
-        ("29,000+ dissertatsiya bazaga yuklandi",
+        ("29 000+ dissertatsiya bazaga yuklandi",
          "Platformaga 29 mingdan ortiq dissertatsiya himoyasi haqida to'liq ma'lumot qo'shildi."),
     ]
     return [{

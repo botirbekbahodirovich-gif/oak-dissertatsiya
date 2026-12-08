@@ -218,9 +218,9 @@
     <h1 class="ol-page-header__title">Grantlar va stipendiyalar</h1>
     <p class="ol-page-header__lead">Xalqaro va mahalliy moliyalashtirish imkoniyatlari — magistratura, PhD va postdoc uchun</p>
     <div class="gr-stats">
-      <span><b>{{ stats.active }}</b> ta aktiv grant</span>
-      <span><b>{{ stats.countries }}</b> ta mamlakat</span>
-      <span><b>{{ stats.tracked }}</b> ta kuzatilmoqda</span>
+      <span><b>{{ stats.active|group_count }}</b> ta aktiv grant</span>
+      <span><b>{{ stats.countries|group_count }}</b> ta mamlakat</span>
+      <span><b>{{ stats.tracked|group_count }}</b> ta kuzatilmoqda</span>
       {% if current_user.is_authenticated %}<a href="/grants?my=1" style="color:var(--color-action-blue);">Mening grantlarim →</a>{% endif %}
     </div>
     <div class="gr-search"><label class="ol-label" for="gr-search">Grant, tashkilot yoki mamlakat qidirish</label>

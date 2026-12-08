@@ -37,12 +37,14 @@ class MigrationFilesTests(unittest.TestCase):
         self.assertEqual(len(files), len(set(files)))
 
     def test_every_schema_migration_has_detectable_objects(self):
-        # 003 is a data backfill (UPDATE only) and is verified by hand.
+        # Data-only updates cannot be baselined from schema objects.
+        data_only = {'003_backfill_users_telegram_id.sql', 'add_grants_thousands_spacing.sql'}
         for name in migrate.migration_files():
-            if name == '003_backfill_users_telegram_id.sql':
-                continue
             with open(os.path.join(migrate.MIGRATIONS_DIR, name), encoding='utf-8') as fh:
-                self.assertTrue(migrate.expected_objects(fh.read()), name)
+                objects = migrate.expected_objects(fh.read())
+            self.assertEqual(bool(objects), name not in data_only, name)
+        files = migrate.migration_files()
+        self.assertLess(files.index('add_grants_tables.sql'), files.index('add_grants_thousands_spacing.sql'))
 
 
 class ExpectedObjectsTests(unittest.TestCase):

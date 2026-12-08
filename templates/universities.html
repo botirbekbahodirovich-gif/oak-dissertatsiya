@@ -70,9 +70,9 @@
         {% if u.region %}<span class="uni-badge city"> {{ u.region }}</span>{% endif %}
       </div>
       <div class="uni-counts">
-        <span><b>{{ u.diss_count }}</b> dissertatsiya</span>
-        <span><b>{{ u.olim_count }}</b> olim</span>
-        <span><b>{{ u.ixt_count }}</b> ixtisoslik</span>
+        <span><b>{{ u.diss_count|group_count }}</b> dissertatsiya</span>
+        <span><b>{{ u.olim_count|group_count }}</b> olim</span>
+        <span><b>{{ u.ixt_count|group_count }}</b> ixtisoslik</span>
       </div>
     </a>
     {% else %}

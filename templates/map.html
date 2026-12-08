@@ -43,8 +43,8 @@
     <span><span class="sw" style="background:var(--color-surface);border:1px solid var(--color-border);"></span>ma'lumot yo'q</span>
     <span><span class="sw" style="background:var(--color-background);"></span>&lt; 100</span>
     <span><span class="sw" style="background:var(--color-background);"></span>100–500</span>
-    <span><span class="sw" style="background:var(--color-background);"></span>500–2000</span>
-    <span><span class="sw" style="background:var(--color-background);"></span>2000+</span>
+    <span><span class="sw" style="background:var(--color-background);"></span>500–2 000</span>
+    <span><span class="sw" style="background:var(--color-background);"></span>2 000+</span>
   </div>
 </div>
 
@@ -144,7 +144,7 @@
       .on("mousemove", function (event, d) {
         var s = stats[nameOf(d)];
         var label = s ? s.uz_name : nameOf(d);
-        var val = s ? (s.researchers.toLocaleString() + " tadqiqotchi") : "ma'lumot yo'q";
+        var val = s ? (window.olimlarFormatNumber(s.researchers) + " tadqiqotchi") : "ma'lumot yo'q";
         tooltip.innerHTML = "<b>" + label + "</b><br>" + val;
         tooltip.style.opacity = 1;
         var wrap = mapEl.getBoundingClientRect();
@@ -163,9 +163,9 @@
         d3.select(this).attr("stroke", K.actionBlueLight).attr("stroke-width", 2.5);
 
         document.getElementById("rmap-detail-name").textContent = s.uz_name;
-        document.getElementById("rmap-d-researchers").textContent = s.researchers.toLocaleString();
-        document.getElementById("rmap-d-diss").textContent = s.dissertations.toLocaleString();
-        document.getElementById("rmap-d-inst").textContent = s.institutions.toLocaleString();
+        document.getElementById("rmap-d-researchers").textContent = window.olimlarFormatNumber(s.researchers);
+        document.getElementById("rmap-d-diss").textContent = window.olimlarFormatNumber(s.dissertations);
+        document.getElementById("rmap-d-inst").textContent = window.olimlarFormatNumber(s.institutions);
         document.getElementById("rmap-region-link").href =
           "/reyting?region=" + encodeURIComponent(s.db_region);
 
