@@ -7,8 +7,7 @@ o'xshashlik darajasi, eng yaqin ishlar, toraytirish/kengaytirish tavsiyasi va
 "bu mavzuda ishlash xavfsizmi?" xulosasi.
 
 Konvensiyalar (grants/reminders blueprint'lari kabi):
-  * Sxema lazy + idempotent yaratiladi (_ensure_schema) — migrations/
-    add_topic_analysis.sql bilan bir xil, server birinchi so'rovda self-migrate.
+  * Sxema — migrations/add_topic_analysis.sql (+ 000), scripts/migrate.py.
   * DB — data.get_connection() (PostgreSQL). Korpus ustunlari LOWERCASE:
     id, sana, daraja, olim, mavzu, ixtisoslik, muassasa, ilmiy_rahbar, link.
   * Kunlik limit: 3 tahlil/kun (topic_analysis_log dan hisoblanadi).
@@ -53,7 +52,6 @@ TREND_WINDOW = 5              # trend yo'nalishi oxirgi N yil bo'yicha
 # sana TEXT ustunidan 4 xonali yilni ajratish ('2024-05-16' ham, '16.05.2024' ham)
 _YEAR_SQL = "substring(sana FROM '((19|20)[0-9]{2})')::int"
 
-_schema_ready = False
 
 # O'zbek stop-so'zlar — kalit so'z ajratishda tashlab yuboriladi.
 _STOP_WORDS = {
@@ -71,28 +69,6 @@ _WORD_RE = re.compile(r"[^\W\d_]+(?:['ʻʼ‘’`][^\W\d_]+)*", re.UNICODE)
 # Korpus (dissertations.mavzu) faqat oddiy ' (U+0027) ishlatadi — kalit so'zdagi
 # apostrof variantlarini shunga keltiramiz, aks holda "Sunʼiy" ≠ "Sun'iy".
 _APOS_TABLE = {ord(c): "'" for c in "ʻʼ‘’`"}
-
-
-def _ensure_schema(cur):
-    """topic_analysis_log jadvalini idempotent yaratadi (migration bilan bir xil)."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS topic_analysis_log (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            topic TEXT NOT NULL,
-            result_summary TEXT,
-            similar_count INTEGER DEFAULT 0,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_topic_log_user "
-                "ON topic_analysis_log(user_id)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_topic_log_time "
-                "ON topic_analysis_log(created_at)")
-    _schema_ready = True
 
 
 def _uid():
@@ -443,7 +419,6 @@ def tahlil_run():
     conn = get_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
 
         # ── Freemium darvoza ─────────────────────────────────────────────
         # premium → to'liq, cheksiz (kunlik qalqon suiiste'molga qarshi);
@@ -593,7 +568,6 @@ def _load_history(user_id, limit=5):
     conn = get_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
         cur.execute(
             "SELECT id, topic, similar_count, created_at "
             "FROM topic_analysis_log WHERE user_id = %s "

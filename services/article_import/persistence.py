@@ -2,8 +2,7 @@
 """DB qatlami — `article_import_batches` / `article_import_items` (Phase 2C.2).
 
 Konvensiya (grants/conferences/saved/articles bilan bir xil, CLAUDE.md):
-  * Sxema lazy + idempotent (`ensure_schema`) — migrations/011 bilan AYNAN
-    bir xil DDL.
+  * Sxema — migrations/011 (+ 015/016), scripts/migrate.py orqali.
   * DB — xom psycopg2 kursor, ORM yo'q.
   * Har bir status o'tishi `services.article_import.state` orqali TEKSHIRILADI
     — bu yerda status qo'lda string bilan yozilmaydi.
@@ -25,126 +24,8 @@ from services.article_import.state import (ALLOWED_TRANSITIONS, BATCH_DRAFT,
                                             REVIEW_BUCKET_STATUSES,
                                             derive_batch_status)
 
-_schema_ready = False
-
 
 # ── Sxema ────────────────────────────────────────────────────────────────────
-
-def ensure_schema(cur):
-    """migrations/011 bilan bir xil DDL, idempotent."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS article_import_batches (
-            id                  SERIAL PRIMARY KEY,
-            created_by          INTEGER      NOT NULL,
-            source_type         VARCHAR(16)  NOT NULL DEFAULT 'doi_list',
-            original_filename   TEXT,
-            status              VARCHAR(24)  NOT NULL DEFAULT 'draft',
-            total_items         INTEGER      NOT NULL DEFAULT 0,
-            pending_count       INTEGER      NOT NULL DEFAULT 0,
-            processing_count    INTEGER      NOT NULL DEFAULT 0,
-            review_count        INTEGER      NOT NULL DEFAULT 0,
-            approved_count      INTEGER      NOT NULL DEFAULT 0,
-            rejected_count      INTEGER      NOT NULL DEFAULT 0,
-            failed_count        INTEGER      NOT NULL DEFAULT 0,
-            duplicate_count     INTEGER      NOT NULL DEFAULT 0,
-            skipped_count       INTEGER      NOT NULL DEFAULT 0,
-            cancel_requested    BOOLEAN      NOT NULL DEFAULT FALSE,
-            created_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
-            started_at          TIMESTAMP,
-            completed_at        TIMESTAMP,
-            updated_at          TIMESTAMP    NOT NULL DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_batches_created_by "
-                "ON article_import_batches (created_by, created_at DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_batches_status "
-                "ON article_import_batches (status)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_batches_created_at "
-                "ON article_import_batches (created_at DESC)")
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS article_import_items (
-            id                     SERIAL PRIMARY KEY,
-            batch_id               INTEGER      NOT NULL REFERENCES article_import_batches(id) ON DELETE CASCADE,
-            row_number             INTEGER      NOT NULL,
-            raw_input               TEXT         NOT NULL,
-            normalized_doi          VARCHAR(255),
-            status                  VARCHAR(24)  NOT NULL DEFAULT 'pending',
-            duplicate_of_item_id    INTEGER      REFERENCES article_import_items(id) ON DELETE SET NULL,
-            existing_article_id     INTEGER      REFERENCES scientific_articles(id) ON DELETE SET NULL,
-            created_article_id      INTEGER      REFERENCES scientific_articles(id) ON DELETE SET NULL,
-            metadata_candidate      JSONB,
-            provider_status_summary JSONB,
-            conflicts                JSONB,
-            warnings                 JSONB,
-            is_retracted             BOOLEAN      NOT NULL DEFAULT FALSE,
-            oa_status                VARCHAR(24),
-            candidate_pdf_url        TEXT,
-            attempt_count            INTEGER      NOT NULL DEFAULT 0,
-            last_error_code          VARCHAR(64),
-            last_error_message       TEXT,
-            created_at               TIMESTAMP    NOT NULL DEFAULT NOW(),
-            started_at               TIMESTAMP,
-            processed_at             TIMESTAMP,
-            reviewed_at              TIMESTAMP,
-            reviewed_by              INTEGER
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_items_batch "
-                "ON article_import_items (batch_id, row_number)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_items_doi "
-                "ON article_import_items (normalized_doi)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_items_status "
-                "ON article_import_items (status)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_items_created_at "
-                "ON article_import_items (created_at DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_items_existing_article "
-                "ON article_import_items (existing_article_id) WHERE existing_article_id IS NOT NULL")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_items_created_article "
-                "ON article_import_items (created_article_id) WHERE created_article_id IS NOT NULL")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_items_batch_status "
-                "ON article_import_items (batch_id, status, row_number)")
-
-    # migrations/015 bilan AYNAN bir xil — Phase 2D.1 discovery provenance.
-    cur.execute("""
-        ALTER TABLE article_import_batches
-            ADD COLUMN IF NOT EXISTS source_provider      VARCHAR(24),
-            ADD COLUMN IF NOT EXISTS source_query         JSONB,
-            ADD COLUMN IF NOT EXISTS source_oak_field_id  INTEGER
-                REFERENCES scientific_fields(id) ON DELETE SET NULL,
-            ADD COLUMN IF NOT EXISTS source_result_count  INTEGER,
-            ADD COLUMN IF NOT EXISTS excluded_no_doi_count INTEGER
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_batches_source_oak_field "
-                "ON article_import_batches (source_oak_field_id) "
-                "WHERE source_oak_field_id IS NOT NULL")
-    cur.execute("ALTER TABLE article_import_items "
-                "ADD COLUMN IF NOT EXISTS external_source_id VARCHAR(64)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_import_items_external_source "
-                "ON article_import_items (external_source_id) "
-                "WHERE external_source_id IS NOT NULL")
-    # ACTIVE_DOI_ITEM_STATUSES — state.py yagona haqiqat manbai (parity test).
-    cur.execute("""
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_article_import_items_active_doi
-            ON article_import_items (normalized_doi)
-            WHERE normalized_doi IS NOT NULL AND status IN (
-                'pending', 'processing', 'ready_for_review', 'partial_metadata',
-                'retracted', 'provider_failed', 'failed', 'metadata_not_found'
-            )
-    """)
-
-    # migrations/016 bilan AYNAN bir xil — Phase 2D.1.1 discovery enqueue
-    # idempotency (bitta preview -> bitta batch, concurrent double-submit'da
-    # ham). `source_request_id` — raw preview token EMAS, uning hash'i.
-    cur.execute("ALTER TABLE article_import_batches "
-                "ADD COLUMN IF NOT EXISTS source_request_id VARCHAR(64)")
-    cur.execute("""
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_article_import_batches_discovery_request
-            ON article_import_batches (source_request_id)
-            WHERE source_type = 'discovery' AND source_request_id IS NOT NULL
-    """)
-    _schema_ready = True
 
 
 def _dict_rows(cur):

@@ -9,7 +9,7 @@ tashqi API'ga chiqmaydi — faqat admin aniq "Run" bosganda
 chaqiriladi, xuddi oddiy qidiruv kabi (§14).
 
 `services/article_import/persistence.py` bilan bir xil naqsh: ochiq
-psycopg2 kursuri, lazy+idempotent `ensure_schema`, Flask'ga bog'liq EMAS.
+psycopg2 kursuri, sxema migrations/017 da, Flask'ga bog'liq EMAS.
 
 Egalik siyosati (§20, audit natijasi): loyihada admin-panel resurslari
 (`article_import_batches`, data-quality navbati va h.k.) HAR DOIM "bitta
@@ -29,63 +29,6 @@ from services.article_discovery.models import (ArticleDiscoveryQuery,
 
 NAME_MIN_LENGTH = 1
 NAME_MAX_LENGTH = 120
-
-_schema_ready = False
-
-
-def ensure_schema(cur):
-    """migrations/017 + migrations/018 (rejalashtirish ustunlari) bilan
-    AYNAN bir xil DDL, idempotent (parity test). Bu jadvalning YAGONA
-    egasi — `scheduler_persistence.ensure_schema()` shu funksiyani birinchi
-    chaqiradi, keyin FAQAT o'zining yangi `article_discovery_runs`
-    jadvalini yaratadi (dublikat DDL yo'q, §18)."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS article_discovery_saved_queries (
-            id              SERIAL PRIMARY KEY,
-            name            VARCHAR(120) NOT NULL,
-            created_by      INTEGER      NOT NULL,
-            keyword         VARCHAR(300) NOT NULL,
-            from_date       DATE         NOT NULL,
-            to_date         DATE         NOT NULL,
-            oak_field_id    INTEGER      REFERENCES scientific_fields(id) ON DELETE SET NULL,
-            providers       JSONB        NOT NULL DEFAULT '["openalex", "crossref"]'::jsonb,
-            result_limit    INTEGER      NOT NULL DEFAULT 50,
-            is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
-            created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
-            updated_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
-            last_used_at    TIMESTAMP
-        )""")
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_article_discovery_saved_queries_created_by "
-        "ON article_discovery_saved_queries (created_by, created_at DESC)")
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_article_discovery_saved_queries_active "
-        "ON article_discovery_saved_queries (is_active, created_at DESC) "
-        "WHERE is_active")
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_article_discovery_saved_queries_oak_field "
-        "ON article_discovery_saved_queries (oak_field_id) "
-        "WHERE oak_field_id IS NOT NULL")
-
-    # migrations/018 (Phase 2D.3) — rejalashtirish maydonlari.
-    cur.execute("""
-        ALTER TABLE article_discovery_saved_queries
-            ADD COLUMN IF NOT EXISTS schedule_enabled        BOOLEAN   NOT NULL DEFAULT FALSE,
-            ADD COLUMN IF NOT EXISTS schedule_frequency       VARCHAR(16),
-            ADD COLUMN IF NOT EXISTS next_run_at              TIMESTAMP,
-            ADD COLUMN IF NOT EXISTS last_scheduled_run_at     TIMESTAMP,
-            ADD COLUMN IF NOT EXISTS last_run_status           VARCHAR(24),
-            ADD COLUMN IF NOT EXISTS last_run_error            TEXT,
-            ADD COLUMN IF NOT EXISTS scheduled_updated_at      TIMESTAMP
-    """)
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_article_discovery_saved_queries_due "
-        "ON article_discovery_saved_queries (next_run_at) "
-        "WHERE schedule_enabled AND is_active")
-    _schema_ready = True
 
 
 def _dict_rows(cur):
@@ -121,7 +64,6 @@ def create(cur, created_by, name, query: ArticleDiscoveryQuery):
     """Yangi saqlangan so'rov yozadi. `query` — allaqachon
     `service.validate_query()` orqali tekshirilgan (ikkinchi validator
     YO'Q, §20 — bir xil qoidalar bir joyda)."""
-    ensure_schema(cur)
     cur.execute(
         """INSERT INTO article_discovery_saved_queries
               (name, created_by, keyword, from_date, to_date, oak_field_id,
@@ -138,7 +80,6 @@ def list_all(cur, include_inactive=True, limit=100):
     Admin panel kompakt bo'lishi kerak (§18) — cheklov shuning uchun bor,
     minglab saqlangan so'rov degan stsenariy yo'q.
     """
-    ensure_schema(cur)
     where = '' if include_inactive else 'WHERE is_active'
     cur.execute(
         f"""SELECT * FROM article_discovery_saved_queries {where}
@@ -147,7 +88,6 @@ def list_all(cur, include_inactive=True, limit=100):
 
 
 def get(cur, query_id):
-    ensure_schema(cur)
     cur.execute("SELECT * FROM article_discovery_saved_queries WHERE id = %s",
                (query_id,))
     return _dict_row(cur)
@@ -155,7 +95,6 @@ def get(cur, query_id):
 
 def update(cur, query_id, name, query: ArticleDiscoveryQuery):
     """Nom/qidiruv parametrlarini yangilaydi. `False` — id topilmadi."""
-    ensure_schema(cur)
     cur.execute(
         """UPDATE article_discovery_saved_queries SET
               name = %s, keyword = %s, from_date = %s, to_date = %s,
@@ -170,7 +109,6 @@ def update(cur, query_id, name, query: ArticleDiscoveryQuery):
 
 def set_active(cur, query_id, is_active):
     """Soft (de)activate — loyiha konvensiyasi bo'yicha hard DELETE yo'q."""
-    ensure_schema(cur)
     cur.execute(
         """UPDATE article_discovery_saved_queries
            SET is_active = %s, updated_at = NOW() WHERE id = %s RETURNING id""",
@@ -179,7 +117,6 @@ def set_active(cur, query_id, is_active):
 
 
 def touch_last_used(cur, query_id):
-    ensure_schema(cur)
     cur.execute(
         """UPDATE article_discovery_saved_queries
            SET last_used_at = NOW() WHERE id = %s""", (query_id,))

@@ -6,7 +6,7 @@ Groq AI yordamida generatsiya qiladigan bo'lim. Foydalanuvchi formani to'ldiradi
 AI JSON kontent yaratadi → `services/docx_builder.py` uni rasmiy .docx ga aylantiradi.
 
 Konvensiyalar (boshqa blueprint'lar kabi):
-  * Sxema lazy + idempotent (_ensure_schema).
+  * Sxema — migrations/ (scripts/migrate.py); kodda DDL yo'q.
   * DB — data.get_connection() (PostgreSQL).
   * Auth — Flask-Login (@login_required), boshqa blueprint'lar bilan bir xil
     (bu yerdagi "kafedra" — foydalanuvchi roli emas, hujjat mavzusi; alohida
@@ -45,38 +45,6 @@ kafedra_bp = Blueprint('kafedra', __name__, url_prefix='/kafedra')
 
 DAILY_LIMIT = 20  # foydalanuvchi/kun — suiiste'molga qarshi qalqon (hozircha bepul, cheksiz emas)
 
-_schema_ready = False
-
-
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
-        return
-    # UUID Python tomonda (uuid.uuid4()) generatsiya qilinadi — repo konvensiyasi
-    # (messages/dissertation kabi). Shu sabab pgcrypto/gen_random_uuid kerak emas;
-    # server DB foydalanuvchisida CREATE EXTENSION huquqi bo'lmasligi mumkin.
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS generated_documents (
-            id UUID PRIMARY KEY,
-            user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-            document_type VARCHAR(50) NOT NULL,
-            fan_nomi VARCHAR(255) NOT NULL,
-            input_data JSONB NOT NULL,
-            generated_content JSONB,
-            docx_path VARCHAR(500),
-            status VARCHAR(20) DEFAULT 'pending',
-            error_message TEXT,
-            is_paid BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            completed_at TIMESTAMP
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_generated_docs_user "
-                "ON generated_documents(user_id, created_at DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_generated_docs_type "
-                "ON generated_documents(document_type)")
-    _schema_ready = True
-
 
 def _doc_row_to_dict(row):
     (doc_id, user_id, document_type, fan_nomi, input_data, generated_content,
@@ -95,7 +63,6 @@ def _get_document(doc_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("""
                 SELECT id, user_id, document_type, fan_nomi, input_data, generated_content,
                        docx_path, status, error_message, is_paid, created_at, completed_at
@@ -115,7 +82,6 @@ def _run_generation(app, doc_id, doc_type, form_data):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("UPDATE generated_documents SET status = 'generating' WHERE id = %s", (doc_id,))
             conn.commit()
         finally:
@@ -335,7 +301,6 @@ def generate(doc_type):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("""
                 SELECT COUNT(*) FROM generated_documents
                 WHERE user_id = %s AND created_at >= NOW() - INTERVAL '1 day'
@@ -410,7 +375,6 @@ def history():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("""
                 SELECT id, user_id, document_type, fan_nomi, input_data, generated_content,
                        docx_path, status, error_message, is_paid, created_at, completed_at

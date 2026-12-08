@@ -131,7 +131,6 @@ def create_import_batch(cur, created_by, source_type, *, raw_text=None,
     existing_map = deduplicator.find_existing_db_duplicates(
         cur, [r.normalized_doi for r in normalized])
 
-    persistence.ensure_schema(cur)
     batch_id = persistence.create_batch(cur, created_by, source_type,
                                         original_filename)
     persistence.insert_items(cur, batch_id, normalized, in_batch_dups, existing_map)
@@ -148,7 +147,6 @@ def process_import_batch(cur, batch_id, *, config=None, fetch=fetch_article_meta
     olib boradi (bir vaqtning o'zida ham progress polling, ham processing
     drayveri, §44)."""
     config = config or config_from_env()
-    persistence.ensure_schema(cur)
     batch = persistence.get_batch(cur, batch_id)
     if batch is None:
         raise ImportServiceError('not_found', 'Import partiyasi topilmadi.')
@@ -263,7 +261,6 @@ def approve_import_item(cur, item_id, actor_id, *, primary_field_id=None,
 def resolve_duplicate_after_conflict(cur, item_id, doi, batch_id):
     """`DuplicateArticleError`dan KEYIN, YANGI tranzaksiyada chaqiriladi
     (route — conn.rollback() dan keyin). Itemni `already_exists`ga o'tkazadi."""
-    persistence.ensure_schema(cur)
     existing = persistence.find_article_by_doi(cur, doi)
     if existing:
         persistence.set_item_already_exists(cur, item_id, existing['id'])
@@ -336,22 +333,18 @@ def bulk_approve_safe_items(cur, batch_id, actor_id, item_ids, *,
 # ── O'qish ───────────────────────────────────────────────────────────────────
 
 def get_batch(cur, batch_id):
-    persistence.ensure_schema(cur)
     return persistence.get_batch(cur, batch_id)
 
 
 def list_batches(cur, limit=25, offset=0):
-    persistence.ensure_schema(cur)
     return persistence.list_batches(cur, limit=limit, offset=offset)
 
 
 def get_item(cur, item_id):
-    persistence.ensure_schema(cur)
     return _decorate_item(persistence.get_item(cur, item_id))
 
 
 def list_items(cur, batch_id, status=None, limit=50, offset=0):
-    persistence.ensure_schema(cur)
     rows, total = persistence.list_items(cur, batch_id, status=status,
                                          limit=limit, offset=offset)
     return [_decorate_item(r) for r in rows], total

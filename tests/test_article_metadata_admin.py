@@ -503,12 +503,6 @@ class SchemaTests(unittest.TestCase):
         self.assertIn('openalex_author_id', self.code)
         self.assertIn('openalex_author_id', self.blueprint)
 
-    def test_the_blueprint_creates_the_same_named_indexes(self):
-        names = set(re.findall(r'CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)',
-                               self.code))
-        self.assertTrue(names)
-        for name in names:
-            self.assertIn(name, self.blueprint, name)
 
     def test_the_openalex_id_is_unique_only_for_filled_rows(self):
         self.assertRegex(

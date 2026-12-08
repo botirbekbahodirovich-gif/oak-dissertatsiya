@@ -7,7 +7,7 @@ yangilanadi), shuning uchun dinamikani solishtirish mumkin.
 
 Manba: uz.h-index.com (attribution har sahifada majburiy ko'rsatiladi).
 
-Jadvallar (lazy schema, grants.py _ensure_schema naqshi):
+Jadvallar (migrations/000_runtime_schema_baseline.sql):
   h_index_snapshots     — yuklash sanasi + manba
   h_index_scholars      — olim qatorlari (snapshot_id FK, CASCADE)
   h_index_institutions  — tashkilot qatorlari (snapshot_id FK, CASCADE)
@@ -44,62 +44,6 @@ ranking_bp = Blueprint('ranking', __name__)
 
 SOURCE_NAME = 'uz.h-index.com'
 _CACHE_TTL = 600          # 10 daqiqa (councils.py naqshi)
-_schema_ready = False
-
-
-# ── Schema (lazy, idempotent) ───────────────────────────────────────────────
-
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS h_index_snapshots (
-            id SERIAL PRIMARY KEY,
-            snapshot_date DATE NOT NULL,
-            source TEXT DEFAULT 'uz.h-index.com',
-            notes TEXT,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS h_index_scholars (
-            id SERIAL PRIMARY KEY,
-            snapshot_id INTEGER REFERENCES h_index_snapshots(id) ON DELETE CASCADE,
-            rank INTEGER,
-            scholar_name TEXT NOT NULL,
-            scholar_name_cyrillic TEXT,
-            institution TEXT,
-            h_scopus INTEGER,
-            h_wos INTEGER,
-            h_scholar INTEGER,
-            orcid TEXT,
-            olim_match TEXT,
-            UNIQUE (snapshot_id, scholar_name)
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS h_index_institutions (
-            id SERIAL PRIMARY KEY,
-            snapshot_id INTEGER REFERENCES h_index_snapshots(id) ON DELETE CASCADE,
-            rank INTEGER,
-            institution_name TEXT NOT NULL,
-            category TEXT,
-            h_scopus INTEGER,
-            h_wos INTEGER,
-            h_scholar INTEGER,
-            national_h_index INTEGER,
-            university_match TEXT,
-            UNIQUE (snapshot_id, institution_name)
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_hidx_sch_snap "
-                "ON h_index_scholars(snapshot_id)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_hidx_sch_match "
-                "ON h_index_scholars(LOWER(olim_match))")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_hidx_inst_snap "
-                "ON h_index_institutions(snapshot_id)")
-    _schema_ready = True
 
 
 # ── Normalizatsiya / matching yordamchilari ─────────────────────────────────
@@ -229,14 +173,11 @@ def _match_uni(inst_name, unis):
 
 
 def _safe_rows(sql, params=None):
-    """DB so'rovi — xatoda bo'sh ro'yxat (public sahifa hech qachon 500 bermaydi).
-    _ensure_schema DDL'ni commit qiladi (aks holda close paytida rollback bo'lib,
-    _schema_ready True qolgani uchun jadvallar hech qachon yaratilmasdi)."""
+    """DB so'rovi — xatoda bo'sh ro'yxat (public sahifa hech qachon 500 bermaydi)."""
     try:
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 conn.commit()          # yangi yaratilgan jadvallarni saqlab qolamiz
                 cur.execute(sql, params)
                 return cur.fetchall()
@@ -658,7 +599,6 @@ def admin_ranking():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             if request.method == 'POST':
                 _handle_upload(cur, conn)
@@ -850,7 +790,6 @@ def admin_ranking_delete(id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("DELETE FROM h_index_snapshots WHERE id = %s", (id,))
         conn.commit()
     finally:

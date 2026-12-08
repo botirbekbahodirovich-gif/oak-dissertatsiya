@@ -181,13 +181,11 @@ def _cost(model, r):
                   + r['cache_read'] * p[2] + r['cache_write'] * p[3]) / 1_000_000, 6)
 
 
-_schema_ready = False
 
 
 def _log(entry):
     level = logging.INFO if entry['ok'] else logging.ERROR
     logger.log(level, 'AI_REQUEST %s', json.dumps(entry, ensure_ascii=False))
-    global _schema_ready
     try:
         from data import get_connection
         conn = get_connection()
@@ -195,26 +193,6 @@ def _log(entry):
         return  # test muhiti yoki DB yo'q — journal qatori yetarli
     try:
         with conn.cursor() as cur:
-            if not _schema_ready:
-                cur.execute("""
-                    CREATE TABLE IF NOT EXISTS ai_request_log (
-                        id BIGSERIAL PRIMARY KEY,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                        feature TEXT NOT NULL,
-                        tier TEXT,
-                        provider TEXT NOT NULL,
-                        model TEXT,
-                        input_tokens INTEGER,
-                        output_tokens INTEGER,
-                        cache_read_tokens INTEGER,
-                        cache_write_tokens INTEGER,
-                        cost_usd NUMERIC(12, 6),
-                        latency_ms INTEGER,
-                        ok BOOLEAN NOT NULL,
-                        error TEXT
-                    )""")
-                cur.execute("CREATE INDEX IF NOT EXISTS ai_request_log_created_idx "
-                            "ON ai_request_log (created_at DESC)")
             cur.execute("""
                 INSERT INTO ai_request_log (feature, tier, provider, model, input_tokens,
                     output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
@@ -225,7 +203,6 @@ def _log(entry):
                  entry['cache_write_tokens'], entry['cost_usd'], entry['latency_ms'],
                  entry['ok'], entry['error']))
         conn.commit()
-        _schema_ready = True
     except Exception:
         logger.exception('ai_request_log ga yozib bo\'lmadi')
         try:

@@ -74,7 +74,6 @@ def select_due_saved_queries(conn, config=None):
     (dry-run va operator ko'rish uchun xavfsiz)."""
     config = config or scheduler_config_from_env()
     with conn.cursor() as cur:
-        scheduler_persistence.ensure_schema(cur)
         conn.commit()
         due = scheduler_persistence.list_due_queries_preview(cur, config.max_queries)
     return due
@@ -206,6 +205,5 @@ def list_recent_runs(conn_or_cur, *, saved_query_id=None, limit=10):
     """Admin UI "So'nggi run'lar" bo'limi uchun (§16). Kursur yoki
     connection ikkalasini ham qabul qiladi."""
     cur = conn_or_cur
-    scheduler_persistence.ensure_schema(cur)
     return scheduler_persistence.list_recent_runs(
         cur, saved_query_id=saved_query_id, limit=limit)

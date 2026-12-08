@@ -13,8 +13,8 @@ Statik ro'yxatdan farqi — sayt tizimlariga integratsiya:
     Telegram orqali boradi (subscriptions.notify_specialty_subscribers naqshi,
     dedup conference_notifications_log da).
 
-Sxema lazy + idempotent (_ensure_schema) — migrations/add_conferences.sql bilan
-bir xil, server birinchi so'rovda self-migrate (grants/reminders konvensiyasi).
+Sxema: migrations/ (000_runtime_schema_baseline.sql + add_conferences.sql),
+scripts/migrate.py orqali qo'llanadi. Runtime faqat _sync_conference_data().
 
 Routes:
   GET  /konferensiyalar                — hub: 2 katta karta (jonli sonlar bilan)
@@ -48,7 +48,7 @@ except Exception:  # pragma: no cover — psycopg2 always present in prod
 
 conferences_bp = Blueprint('conferences', __name__)
 
-_schema_ready = False
+_data_synced = False
 
 PER_PAGE = 12
 SIMILAR_LIMIT = 4
@@ -154,156 +154,27 @@ def _parse_date(v):
         return None
 
 
-# ── schema (lazy, idempotent — mirrors migrations/add_conferences.sql) ──────
+# ── data upkeep (schema lives in migrations/) ──────────────────────────────
+#
+# Once per worker: seed the conference_fields lookup and link conferences
+# whose free-text `field` matches a known field name (the scrapers in
+# scripts/scrape_conferences_*.py only write `field`). Both idempotent.
 
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
+def _sync_conference_data(cur):
+    global _data_synced
+    if _data_synced:
         return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS conferences (
-            id SERIAL PRIMARY KEY,
-            title VARCHAR(600) NOT NULL,
-            title_slug VARCHAR(250) UNIQUE,
-            scope VARCHAR(10) NOT NULL CHECK (scope IN ('local','international')),
-            organizer VARCHAR(400),
-            field VARCHAR(200),
-            region VARCHAR(100),
-            city VARCHAR(150),
-            event_type VARCHAR(50),
-            start_date DATE,
-            end_date DATE,
-            is_multiday BOOLEAN DEFAULT FALSE,
-            format VARCHAR(20),
-            publisher VARCHAR(200),
-            is_scopus_indexed BOOLEAN DEFAULT FALSE,
-            submission_deadline DATE,
-            country VARCHAR(100),
-            source_url VARCHAR(500),
-            source_id VARCHAR(300) UNIQUE,
-            description TEXT,
-            is_active BOOLEAN DEFAULT TRUE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            updated_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_conf_scope_date "
-                "ON conferences(scope, start_date) WHERE is_active = TRUE")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_conf_field ON conferences(field)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_conf_region "
-                "ON conferences(region) WHERE scope = 'local'")
-    try:
-        cur.execute("CREATE INDEX IF NOT EXISTS idx_conf_title_trgm "
-                    "ON conferences USING GIN (title gin_trgm_ops)")
-        # utils.search_helper.build_search_clause fuzzy qatlami lower(title)/
-        # lower(organizer) bo'yicha solishtiradi — shu ustunlarga mos indeks.
-        cur.execute("CREATE INDEX IF NOT EXISTS idx_trgm_conferences_title "
-                    "ON conferences USING gin (lower(title) gin_trgm_ops)")
-        cur.execute("CREATE INDEX IF NOT EXISTS idx_trgm_conferences_organizer "
-                    "ON conferences USING gin (lower(organizer) gin_trgm_ops)")
-    except Exception:
-        pass  # pg_trgm yo'q muhitda ILIKE indekssiz ishlayveradi
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS user_conference_bookmarks (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            conference_id INTEGER NOT NULL REFERENCES conferences(id) ON DELETE CASCADE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, conference_id)
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_conf_bm_user "
-                "ON user_conference_bookmarks(user_id, created_at DESC)")
-    # obuna dedup logi (specialty_notifications_log aksi)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS conference_notifications_log (
-            id SERIAL PRIMARY KEY,
-            subscription_id INTEGER REFERENCES specialty_subscriptions(id) ON DELETE CASCADE,
-            conference_id INTEGER REFERENCES conferences(id) ON DELETE CASCADE,
-            sent_via VARCHAR(20) DEFAULT 'site',
-            sent_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_conf_notif_log "
-                "ON conference_notifications_log(subscription_id, conference_id)")
-    # Roadmap integratsiyasi: katalogdan qo'shilgan yozuvlarni belgilash.
-    # Qo'lda kiritilganlar uchun NULL — mavjud xatti-harakat o'zgarmaydi.
-    cur.execute("ALTER TABLE IF EXISTS roadmap_conferences "
-                "ADD COLUMN IF NOT EXISTS source_conference_id INTEGER")
-
-    # ── kengaytirish (v2): sohalar normalizatsiyasi + qo'shimcha maydonlar ──
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS conference_fields (
-            id SERIAL PRIMARY KEY,
-            name VARCHAR(300) NOT NULL,
-            slug VARCHAR(300) UNIQUE
-        )""")
     for _fname in CONFERENCE_FIELDS_SEED:
         cur.execute(
             "INSERT INTO conference_fields (name, slug) VALUES (%s, %s) "
             "ON CONFLICT (slug) DO NOTHING", (_fname, _field_slug(_fname)))
-    # conferences'ga yangi ustunlar (mavjud ekvivalentlar qayta ishlatiladi:
-    # start_date/end_date, is_scopus_indexed, title_slug, is_active, event_type)
-    for _col, _typ in (
-        ('acronym', 'VARCHAR(50)'), ('title_en', 'TEXT'),
-        ('field_id', 'INTEGER'), ('tags', "TEXT[]"),
-        ('notification_date', 'DATE'), ('registration_deadline', 'DATE'),
-        ('venue', 'TEXT'), ('organizer_contact', 'TEXT'),
-        ('cfp_url', 'TEXT'), ('poster_image', 'TEXT'),
-        ('ccf_rank', 'VARCHAR(8)'), ('core_rank', 'VARCHAR(8)'),
-        ('doi_available', 'BOOLEAN DEFAULT FALSE'),
-        ('source', 'VARCHAR(50)'),
-        # v3: xalqaro konferensiyani ishonchli baholash uchun maydonlar.
-        # JSONB ro'yxatlar manbalar orasidagi turli narx/sana tuzilmasini
-        # yo'qotmasdan saqlaydi; holat maydonlari noaniqlikni yashirmaydi.
-        ('official_url', 'TEXT'), ('source_name', 'VARCHAR(200)'),
-        ('source_type', "VARCHAR(30) DEFAULT 'aggregator'"),
-        ('organizer_verified', 'BOOLEAN DEFAULT FALSE'),
-        ('indexing_status', "VARCHAR(30) DEFAULT 'unverified'"),
-        ('indexing_evidence_url', 'TEXT'),
-        ('last_verified_at', 'TIMESTAMP'),
-        ('conference_language', 'VARCHAR(100)'),
-        ('paper_language', 'VARCHAR(100)'),
-        ('presentation_types', 'TEXT[]'), ('audience', 'TEXT[]'),
-        ('key_dates', "JSONB DEFAULT '[]'::jsonb"),
-        ('fees', "JSONB DEFAULT '[]'::jsonb"),
-        ('travel_grant_status', "VARCHAR(30) DEFAULT 'unknown'"),
-        ('travel_grant_url', 'TEXT'),
-        ('proceedings_name', 'VARCHAR(300)'),
-        ('proceedings_status', "VARCHAR(30) DEFAULT 'unverified'"),
-    ):
-        cur.execute(f"ALTER TABLE conferences ADD COLUMN IF NOT EXISTS {_col} {_typ}")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_conf_field_id "
-                "ON conferences(field_id)")
-    # field_id — conference_fields'ga yumshoq havola (formal FK yo'q, repo naqshi:
-    # muassasa/institution_map kabi text/soft-mode — migratsiya xavfsizroq)
-    # mavjud `field` (erkin matn) → field_id backfill (nom bo'yicha moslik)
     cur.execute("""
         UPDATE conferences c SET field_id = f.id
         FROM conference_fields f
         WHERE c.field_id IS NULL AND c.field IS NOT NULL
           AND LOWER(TRIM(c.field)) = LOWER(TRIM(f.name))
     """)
-    # deadline eslatma dedup logi (bookmark egasi × konf. × kun-oynasi)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS conference_deadline_log (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            conference_id INTEGER NOT NULL REFERENCES conferences(id) ON DELETE CASCADE,
-            days_bucket INTEGER NOT NULL,
-            sent_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, conference_id, days_bucket)
-        )""")
-    # ── B2B universitet paneli (Part 2): universitet yuborgan yozuvlar ──
-    # canonical_institution to'ldirilgan bo'lsa — u avtoritetli bog'lash.
-    # MUHIM: 'pending' yozuvlar is_active=FALSE bilan yaratiladi, shuning
-    # uchun barcha ommaviy so'rovlar (is_active filtri) ularni ko'rsatmaydi;
-    # admin approve = moderation_status='approved' + is_active=TRUE.
-    for _col, _typ in (('canonical_institution', 'VARCHAR(500)'),
-                       ('submitted_by', 'INTEGER'),
-                       ('moderation_status', "VARCHAR(20) DEFAULT 'approved'")):
-        cur.execute(f"ALTER TABLE conferences ADD COLUMN IF NOT EXISTS {_col} {_typ}")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_conf_canonical "
-                "ON conferences(canonical_institution) "
-                "WHERE canonical_institution IS NOT NULL")
-    _schema_ready = True
+    _data_synced = True
 
 
 _CONF_COLS = ('id', 'title', 'title_slug', 'scope', 'organizer', 'field',
@@ -326,7 +197,6 @@ _CONF_COLS = ('id', 'title', 'title_slug', 'scope', 'organizer', 'field',
               'presentation_types', 'audience', 'key_dates', 'fees',
               'travel_grant_status', 'travel_grant_url',
               'proceedings_name', 'proceedings_status')
-
 
 
 def _card(r):
@@ -528,7 +398,7 @@ def api_conferences():
     conn = get_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
+        _sync_conference_data(cur)
 
         where, params, saved_join = _build_where(scope, request.args, uid)
         jp = [uid] if saved_join else []
@@ -602,7 +472,7 @@ def conferences_hub():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_conference_data(cur)
             local = _scope_stats(cur, 'local')
             intl = _scope_stats(cur, 'international')
         conn.commit()
@@ -615,7 +485,7 @@ def _directory(scope):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_conference_data(cur)
             stats = _scope_stats(cur, scope)
         conn.commit()
     finally:
@@ -642,7 +512,7 @@ def conference_detail(slug):
     conn = get_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
+        _sync_conference_data(cur)
         cur.execute(f"SELECT {', '.join(_CONF_COLS)} FROM conferences "
                     "WHERE title_slug = %s AND is_active = TRUE", (slug,))
         row = cur.fetchone()
@@ -746,7 +616,7 @@ def conference_ics(slug):
     conn = get_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
+        _sync_conference_data(cur)
         cur.execute(f"SELECT {', '.join(_CONF_COLS)} FROM conferences "
                     "WHERE title_slug = %s AND is_active = TRUE", (slug,))
         row = cur.fetchone()
@@ -802,7 +672,7 @@ def get_upcoming_conferences(limit=3):
         conn = get_connection()
         try:
             cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-            _ensure_schema(cur)
+            _sync_conference_data(cur)
             cur.execute(f"""
                 SELECT {', '.join(_CONF_COLS)} FROM conferences
                 WHERE is_active = TRUE AND start_date IS NOT NULL
@@ -831,7 +701,7 @@ def conference_bookmark():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_conference_data(cur)
             cur.execute("DELETE FROM user_conference_bookmarks "
                         "WHERE user_id = %s AND conference_id = %s",
                         (current_user.id, cid))
@@ -869,7 +739,7 @@ def conference_to_roadmap():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_conference_data(cur)
             cur.execute("SELECT id, title, city, country, start_date, "
                         "submission_deadline, title_slug FROM conferences "
                         "WHERE id = %s AND is_active = TRUE", (cid,))
@@ -929,12 +799,8 @@ def notify_conference_subscribers(conn, conf_rows):
     sent = 0
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
-            from blueprints.subscriptions import (_ensure_schema as _ensure_subs,
-                                                  _telegram_chat_id)
-            from blueprints.notifications import _ensure_schema as _ensure_notif
-            _ensure_subs(cur)
-            _ensure_notif(cur)
+            _sync_conference_data(cur)
+            from blueprints.subscriptions import _telegram_chat_id
             cur.execute("""
                 SELECT s.id, s.user_id, s.ixtisoslik, s.ixtisoslik_nomi,
                        s.notify_site, s.notify_telegram, u.telegram_chat_id, u.email
@@ -1002,12 +868,7 @@ def notify_conference_deadlines(conn):
     sent = 0
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
-            try:
-                from blueprints.notifications import _ensure_schema as _ensure_notif
-                _ensure_notif(cur)
-            except Exception:
-                pass
+            _sync_conference_data(cur)
             # bugun bucketlardan biriga to'g'ri keladigan muddatli, bookmark qilingan konf.
             cur.execute("""
                 SELECT b.user_id, c.id, c.title, c.title_slug, c.submission_deadline,
@@ -1075,7 +936,7 @@ def dispatch_alerts():
     conn = get_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
+        _sync_conference_data(cur)
         cur.execute(f"""
             SELECT {', '.join(_CONF_COLS)} FROM conferences
             WHERE is_active = TRUE AND created_at >= NOW() - INTERVAL '8 days'
@@ -1118,7 +979,7 @@ def _get_conference_fields():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_conference_data(cur)
             cur.execute("SELECT id, name FROM conference_fields ORDER BY name")
             rows = [{'id': r[0], 'name': r[1]} for r in cur.fetchall()]
         conn.commit()
@@ -1187,7 +1048,7 @@ def admin_conferences():
     conn = get_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
+        _sync_conference_data(cur)
         cur.execute("SELECT COUNT(*) AS n FROM conferences "
                     "WHERE moderation_status = 'pending'")
         pending_count = cur.fetchone()['n'] or 0
@@ -1226,7 +1087,7 @@ def admin_conferences_add():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_conference_data(cur)
                 slug = make_slug(v['title'], cur)
                 cols = list(_ADMIN_FIELDS) + list(_ADMIN_EXTRA) + ['title_slug']
                 ph = ', '.join(['%s'] * len(cols))
@@ -1256,7 +1117,7 @@ def admin_conferences_edit(cid):
     conn = get_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
+        _sync_conference_data(cur)
         if request.method == 'POST':
             v = _admin_form_values()
             if not v['title']:
@@ -1295,7 +1156,7 @@ def admin_conferences_approve(cid):
     approved_card = None
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
+        _sync_conference_data(cur)
         cur.execute("UPDATE conferences SET moderation_status = 'approved', "
                     "is_active = TRUE, updated_at = NOW() "
                     "WHERE id = %s AND moderation_status = 'pending' "
@@ -1334,7 +1195,7 @@ def admin_conferences_toggle(cid):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_conference_data(cur)
             cur.execute("UPDATE conferences SET is_active = NOT is_active, "
                         "updated_at = NOW() WHERE id = %s "
                         "RETURNING is_active", (cid,))
@@ -1514,7 +1375,7 @@ def admin_conferences_export():
     conn = get_connection()
     try:
         cur = conn.cursor(cursor_factory=psycopg2_extras.RealDictCursor)
-        _ensure_schema(cur)
+        _sync_conference_data(cur)
         cur.execute(f"SELECT {', '.join(_CONF_COLS)} FROM conferences "
                     "ORDER BY start_date DESC NULLS LAST, id DESC")
         rows = cur.fetchall()
@@ -1570,7 +1431,7 @@ def admin_conferences_import():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_conference_data(cur)
                 for r in valid:
                     start = _parse_date(r.get('start_date'))
                     # dublikat: title + start_date

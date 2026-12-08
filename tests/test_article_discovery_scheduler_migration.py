@@ -26,10 +26,10 @@ class MigrationNumberingTests(unittest.TestCase):
     def test_018_file_exists(self):
         self.assertTrue(os.path.isfile(MIGRATION))
 
-    def test_migrations_remain_sequential_through_023(self):
-        """018 discovery scheduler, 019 maqola tarjimasi, 020 institution
-        identity, 021 institution links, 022 notified_at va 023 olim rasmlari
-        ketma-ket, navbatdagi 024 bo'sh."""
+    def test_migrations_remain_sequential_through_024(self):
+        """000 runtime sxema bazasi, 018 discovery scheduler, 019 maqola
+        tarjimasi, 020 institution identity, 021 institution links, 022
+        notified_at, 023 olim rasmlari va 024 ai_request_log ketma-ket."""
         names = [name for name in os.listdir(os.path.join(_REPO_ROOT, 'migrations'))
                  if re.match(r'\d+_', name)]
         numbers = [int(re.match(r'(\d+)_', name).group(1)) for name in names]
@@ -40,7 +40,9 @@ class MigrationNumberingTests(unittest.TestCase):
         self.assertIn('021_institution_links.sql', names)
         self.assertIn('022_dissertations_notified_at.sql', names)
         self.assertIn('023_olim_photos.sql', names)
-        self.assertNotIn(24, numbers)
+        self.assertIn('000_runtime_schema_baseline.sql', names)
+        self.assertIn('024_ai_request_log.sql', names)
+        self.assertNotIn(25, numbers)
 
     def test_still_no_gaps_across_all_migrations(self):
         numbers = sorted(set(
@@ -49,7 +51,7 @@ class MigrationNumberingTests(unittest.TestCase):
             if re.match(r'\d+_', name)))
         # 022 is reserved for 022_muassasa_recovered.sql (feat/institution-backfill-v2,
         # not on main yet); it may be absent until that branch lands.
-        expected = [n for n in range(1, max(numbers) + 1) if n in numbers or n != 22]
+        expected = [n for n in range(0, max(numbers) + 1) if n in numbers or n != 22]
         self.assertEqual(numbers, expected)
 
 
@@ -147,23 +149,6 @@ class PersistenceSchemaMatchesMigrationTests(unittest.TestCase):
         with open(SCHEDULER_PERSISTENCE_MODULE, encoding='utf-8') as fh:
             cls.scheduler_persistence_code = fh.read()
 
-    def test_saved_queries_ensure_schema_adds_same_columns(self):
-        for column in ('schedule_enabled', 'schedule_frequency', 'next_run_at',
-                       'last_scheduled_run_at', 'last_run_status', 'last_run_error',
-                       'scheduled_updated_at'):
-            self.assertIn(column, self.saved_queries_code, column)
-
-    def test_scheduler_persistence_creates_same_runs_table(self):
-        self.assertIn('CREATE TABLE IF NOT EXISTS article_discovery_runs',
-                      self.scheduler_persistence_code)
-
-    def test_scheduler_persistence_calls_saved_queries_ensure_schema_first(self):
-        """§18 — jadval sxemasi IKKI joyda YOZILMAYDI: `scheduler_
-        persistence.ensure_schema()` bazaviy jadval uchun `saved_queries.
-        ensure_schema()`ga TAYANADI, DDL'ni takrorlamaydi."""
-        self.assertIn('saved_queries.ensure_schema(cur)', self.scheduler_persistence_code)
-        self.assertNotIn('ADD COLUMN IF NOT EXISTS schedule_enabled',
-                         self.scheduler_persistence_code)
 
     def test_no_destructive_statements_in_either_module(self):
         for code in (self.saved_queries_code, self.scheduler_persistence_code):

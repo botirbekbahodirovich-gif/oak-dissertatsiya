@@ -49,8 +49,7 @@ def fake_discovery_env(connection, cache=None):
     with mock.patch('blueprints.article_discovery.get_connection',
                     return_value=connection), \
             mock.patch('data.get_connection', return_value=connection), \
-            mock.patch('blueprints.article_discovery._cache', return_value=cache), \
-            mock.patch('services.article_import.persistence._schema_ready', False):
+            mock.patch('blueprints.article_discovery._cache', return_value=cache):
         yield cache
 
 

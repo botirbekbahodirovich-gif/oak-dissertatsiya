@@ -450,7 +450,6 @@ def set_region():
     return jsonify({"ok": True})
 
 
-
 def is_safe_relative_url(target: str) -> bool:
     if not target:
         return False
@@ -873,6 +872,23 @@ app.register_blueprint(article_discovery_bp)
 from staging_login import register_staging_login
 register_staging_login(app)
 
+# The schema is owned by migrations/ (applied by hand with scripts/migrate.py);
+# the app never runs DDL. Once per worker — on its first request, because
+# production startup must not touch the database — log if this database is
+# behind the migration files.
+from utils.schema_status import log_schema_status
+_schema_checked = False
+
+
+@app.before_request
+def _check_schema_once():
+    global _schema_checked
+    if _schema_checked:
+        return
+    _schema_checked = True
+    from data import get_connection
+    log_schema_status(get_connection, app.logger)
+
 # ATMOS callback server-to-server keladi va imzo + pay/get bilan himoyalangan.
 csrf.exempt(app.view_functions['payments.atmos_callback'])
 
@@ -1000,633 +1016,47 @@ def _seed_journals(cur):
                     (jid, code, sname))
 
 
-def _run_startup_migrations():
+def _seed_dev_data():
+    """Development-only reference data (survey questions, universities,
+    journals). The schema itself lives in migrations/ and is applied with
+    `python scripts/migrate.py apply --yes` — the app never runs DDL."""
     try:
         from data import get_connection
         conn = get_connection()
-        cols = [
-            ('fan_tarmoqi',          'TEXT'),
-            ('ixtisoslik_nomi',      'TEXT'),
-            ('mavzu_raqami',         'TEXT'),
-            ('ilmiy_kengash',        'TEXT'),
-            ('ilmiy_kengash_raqami', 'TEXT'),
-            ('opponent_1',           'TEXT'),
-            ('opponent_2',           'TEXT'),
-            ('opponent_3',           'TEXT'),
-            ('yetakchi_tashkilot',   'TEXT'),
-            ('ilmiy_rahbar_daraja',  'TEXT'),
-            ('yonalish',             'TEXT'),
-        ]
-        with conn.cursor() as cur:
-            # Base tables — created here so a brand-new (empty) database is
-            # self-sufficient. Without this, the ALTER/seed statements below would
-            # fail on the very first run and roll back the whole transaction,
-            # leaving the universities/journals tables uncreated (blank pages).
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS users (
-                    id SERIAL PRIMARY KEY,
-                    username TEXT UNIQUE NOT NULL,
-                    email TEXT UNIQUE NOT NULL,
-                    password_hash TEXT NOT NULL,
-                    is_admin BOOLEAN DEFAULT FALSE,
-                    telegram_id BIGINT,
-                    created_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS import_audit_log (
-                    id BIGSERIAL PRIMARY KEY,
-                    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                    file_name VARCHAR(255) NOT NULL,
-                    imported_rows INTEGER NOT NULL DEFAULT 0,
-                    result VARCHAR(20) NOT NULL
-                        CHECK (result IN ('success', 'failure')),
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_import_audit_created "
-                        "ON import_audit_log(created_at DESC)")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS dissertations (
-                    id SERIAL PRIMARY KEY,
-                    sana TEXT,
-                    daraja TEXT,
-                    olim TEXT,
-                    mavzu TEXT,
-                    ixtisoslik TEXT,
-                    muassasa TEXT,
-                    ilmiy_rahbar TEXT,
-                    link TEXT,
-                    created_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            for col, typ in cols:
-                cur.execute(
-                    f"ALTER TABLE dissertations ADD COLUMN IF NOT EXISTS {col} {typ}"
-                )
-            cur.execute("ALTER TABLE dissertations ADD COLUMN IF NOT EXISTS photo_url TEXT")
-            cur.execute("ALTER TABLE dissertations ADD COLUMN IF NOT EXISTS ilmiy_rahbar_photo_url TEXT")
-            # Ma'lumotlar sifati belgisi — 'complete' (standart), 'missing_author',
-            # 'incomplete' (rahbar yozuvi buzilgan/yo'q). scripts/flag_data_quality.py
-            # bilan belgilanadi (avval DRY RUN, keyin --apply).
-            cur.execute("ALTER TABLE dissertations ADD COLUMN IF NOT EXISTS data_quality VARCHAR(20) DEFAULT 'complete'")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_dissertations_quality ON dissertations(data_quality)")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS notifications (
-                    id SERIAL PRIMARY KEY,
-                    message TEXT,
-                    count INTEGER DEFAULT 0,
-                    created_at TIMESTAMP DEFAULT NOW(),
-                    is_read BOOLEAN DEFAULT FALSE
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS page_visits (
-                    id SERIAL PRIMARY KEY,
-                    user_id INTEGER,
-                    username TEXT,
-                    page TEXT,
-                    ip_address TEXT,
-                    user_agent TEXT,
-                    visited_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_visits_time ON page_visits(visited_at)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_visits_user ON page_visits(user_id)")
-            cur.execute("ALTER TABLE page_visits ADD COLUMN IF NOT EXISTS user_id INTEGER")
-            cur.execute("ALTER TABLE page_visits ADD COLUMN IF NOT EXISTS username VARCHAR(200)")
-            cur.execute("ALTER TABLE page_visits ADD COLUMN IF NOT EXISTS user_agent TEXT")
-            cur.execute("ALTER TABLE page_visits ADD COLUMN IF NOT EXISTS referrer VARCHAR(500)")
-            cur.execute("ALTER TABLE page_visits ADD COLUMN IF NOT EXISTS session_id VARCHAR(100)")
-            cur.execute("ALTER TABLE page_visits ADD COLUMN IF NOT EXISTS country VARCHAR(10)")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS blocked_users (
-                    id SERIAL PRIMARY KEY,
-                    ip_address VARCHAR(50),
-                    user_id INTEGER,
-                    reason VARCHAR(500),
-                    blocked_by VARCHAR(100) DEFAULT 'admin',
-                    blocked_until TIMESTAMP,
-                    is_permanent BOOLEAN DEFAULT FALSE,
-                    created_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_blocked_ip ON blocked_users(ip_address)")
-            cur.execute("ALTER TABLE blocked_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE")
-            cur.execute("ALTER TABLE blocked_users ADD COLUMN IF NOT EXISTS duration_text VARCHAR(50)")
-            cur.execute("ALTER TABLE blocked_users ADD COLUMN IF NOT EXISTS unblocked_at TIMESTAMP")
-            cur.execute("ALTER TABLE blocked_users ADD COLUMN IF NOT EXISTS unblocked_by VARCHAR(100)")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS admin_broadcasts (
-                    id SERIAL PRIMARY KEY,
-                    message TEXT NOT NULL,
-                    message_type VARCHAR(50) DEFAULT 'info',
-                    is_active BOOLEAN DEFAULT TRUE,
-                    show_to VARCHAR(50) DEFAULT 'all',
-                    created_at TIMESTAMP DEFAULT NOW(),
-                    expires_at TIMESTAMP
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS survey_questions (
-                    id SERIAL PRIMARY KEY,
-                    question_text VARCHAR(500) NOT NULL,
-                    question_group INTEGER DEFAULT 1,
-                    question_order INTEGER DEFAULT 0,
-                    is_active BOOLEAN DEFAULT TRUE,
-                    created_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS survey_responses (
-                    id SERIAL PRIMARY KEY,
-                    question_id INTEGER REFERENCES survey_questions(id),
-                    ip_address VARCHAR(50),
-                    user_id INTEGER,
-                    username VARCHAR(200),
-                    answer VARCHAR(20) NOT NULL,
-                    custom_text TEXT,
-                    created_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_survey_responses_question ON survey_responses(question_id)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_survey_responses_ip ON survey_responses(ip_address)")
-            # Seed survey questions (only if the table is empty)
-            cur.execute("SELECT COUNT(*) FROM survey_questions")
-            if (cur.fetchone()[0] or 0) == 0:
-                _survey_seed = [
-                    ('Platforma sizga maqul kelayaptimi?', 1, 1),
-                    ('Aniq izlaganingizni topa oldingizmi?', 1, 2),
-                    ('Sayt interfeysi qulaymi?', 1, 3),
-                    ('Kurslar bo\'limi sizga maqulmi?', 2, 1),
-                    ('Yangiliklar bo\'limini kuzatib borasizmi?', 2, 2),
-                    ('Portfoliyoingizni shakllantirdingizmi?', 2, 3),
-                    ('AI mavzu tahlili foydali bo\'ldimi?', 3, 1),
-                    ('Ilmiy shajara funksiyasini ko\'rdingizmi?', 3, 2),
-                    ('Platformani boshqalarga tavsiya qilarmidingiz?', 3, 3),
-                    ('Qidiruv natijalaridan qoniqasizmi?', 4, 1),
-                    ('Olim profil sahifasi sizga foydali bo\'ldimi?', 4, 2),
-                    ('Saytda yana nima bo\'lishini xohlaysiz?', 4, 3),
-                    ('Statistika sahifasi tushunarli ekanmi?', 5, 1),
-                    ('Blog maqolalari foydali ekanmi?', 5, 2),
-                    ('Telegram login qulaymi yoki boshqa usul ham kerakmi?', 5, 3),
-                ]
-                for _qt, _qg, _qo in _survey_seed:
-                    cur.execute(
-                        "INSERT INTO survey_questions (question_text, question_group, question_order) "
-                        "VALUES (%s, %s, %s)", (_qt, _qg, _qo))
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS universities (
-                    id SERIAL PRIMARY KEY,
-                    name VARCHAR(500) NOT NULL UNIQUE,
-                    short_name VARCHAR(200),
-                    logo_url VARCHAR(500),
-                    website VARCHAR(500),
-                    city VARCHAR(200),
-                    region VARCHAR(200),
-                    university_type VARCHAR(100),
-                    description TEXT,
-                    founded_year INTEGER,
-                    rector VARCHAR(300),
-                    address VARCHAR(500),
-                    phone VARCHAR(100),
-                    email VARCHAR(200),
-                    telegram VARCHAR(200),
-                    student_count INTEGER,
-                    teacher_count INTEGER,
-                    is_active BOOLEAN DEFAULT TRUE,
-                    created_at TIMESTAMP DEFAULT NOW(),
-                    updated_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_universities_name ON universities (LOWER(name))")
-            cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_trgm_universities_name "
-                        "ON universities USING gin (lower(name) gin_trgm_ops)")
-            for _uc, _ut in (
-                ('instagram', 'VARCHAR(200)'), ('facebook', 'VARCHAR(200)'),
-                ('youtube', 'VARCHAR(200)'), ('rector_photo_url', 'VARCHAR(500)'),
-            ):
-                cur.execute(f"ALTER TABLE universities ADD COLUMN IF NOT EXISTS {_uc} {_ut}")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS university_images (
-                    id SERIAL PRIMARY KEY,
-                    university_id INTEGER REFERENCES universities(id) ON DELETE CASCADE,
-                    image_url VARCHAR(500) NOT NULL,
-                    caption VARCHAR(300),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_university_images_uid "
-                        "ON university_images (university_id)")
-            # Cyrillic↔Latin bridge for dissertations.muassasa. Populated (non-
-            # destructively) by migrate_institutions.py; drives /universities.
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS institution_map (
-                    id SERIAL PRIMARY KEY,
-                    cyrillic_name TEXT NOT NULL UNIQUE,
-                    canonical_name TEXT,
-                    latin_name TEXT,
-                    category VARCHAR(50) DEFAULT 'universitet',
-                    region VARCHAR(100),
-                    is_active BOOLEAN DEFAULT TRUE,
-                    created_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            # The table may pre-exist with a narrower schema (populated on the
-            # server before canonical_name was introduced) — CREATE IF NOT
-            # EXISTS won't touch it, so add missing columns and backfill.
-            cur.execute("ALTER TABLE institution_map "
-                        "ADD COLUMN IF NOT EXISTS canonical_name TEXT")
-            cur.execute("ALTER TABLE institution_map "
-                        "ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE")
-            cur.execute("UPDATE institution_map SET canonical_name = cyrillic_name "
-                        "WHERE canonical_name IS NULL")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_institution_map_canonical "
-                        "ON institution_map (canonical_name)")
-            # Admin rename/merge audit log for institution_map canonical names.
-            # moved_variants keeps the raw variant list that was repointed, so any
-            # rename or merge can be undone from this row alone (see admin.py).
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS institution_renames (
-                    id SERIAL PRIMARY KEY,
-                    old_name TEXT NOT NULL,
-                    new_name TEXT NOT NULL,
-                    was_merge BOOLEAN DEFAULT FALSE,
-                    moved_variants JSONB,
-                    admin_username TEXT,
-                    created_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_institution_renames_old "
-                        "ON institution_renames (old_name)")
-            # Canonical ID/alias layer. Raw OAK muassasa text stays untouched.
-            from institution_identity import ensure_identity_schema
-            ensure_identity_schema(cur)
-            _seed_universities(cur)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS journals (
-                    id SERIAL PRIMARY KEY,
-                    name VARCHAR(500) NOT NULL,
-                    name_en VARCHAR(500),
-                    issn VARCHAR(20),
-                    eissn VARCHAR(20),
-                    publisher VARCHAR(500),
-                    country VARCHAR(100),
-                    language VARCHAR(100),
-                    category VARCHAR(200),
-                    specialty_codes VARCHAR(500),
-                    indexing VARCHAR(200),
-                    website VARCHAR(500),
-                    description TEXT,
-                    impact_factor DECIMAL(5,3),
-                    publish_fee VARCHAR(200),
-                    review_period VARCHAR(100),
-                    frequency VARCHAR(100),
-                    is_predatory BOOLEAN DEFAULT FALSE,
-                    is_active BOOLEAN DEFAULT TRUE,
-                    logo_url VARCHAR(500),
-                    oak_approved BOOLEAN DEFAULT FALSE,
-                    scopus_indexed BOOLEAN DEFAULT FALSE,
-                    wos_indexed BOOLEAN DEFAULT FALSE,
-                    created_at TIMESTAMP DEFAULT NOW(),
-                    updated_at TIMESTAMP DEFAULT NOW()
-                )
-            """)
-            # Unique index on name enables ON CONFLICT (name) for seeding/admin add.
-            cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_journals_name ON journals (name)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_journals_name ON journals (LOWER(name))")
-            cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_trgm_journals_name "
-                        "ON journals USING gin (lower(name) gin_trgm_ops)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_journals_category ON journals (category)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_journals_specialty ON journals (specialty_codes)")
-            for _jc, _jt in (
-                ('languages', 'VARCHAR(200)'), ('requirements', 'TEXT'),
-                ('registered_number', 'VARCHAR(100)'), ('registered_date', 'VARCHAR(100)'),
-                ('article_requirements', 'TEXT'), ('accepts_languages', 'VARCHAR(200)'),
-                ('publish_format', 'VARCHAR(200)'),
-                ('scholar_indexed', 'BOOLEAN DEFAULT FALSE'),
-            ):
-                cur.execute(f"ALTER TABLE journals ADD COLUMN IF NOT EXISTS {_jc} {_jt}")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS journal_specialties (
-                    id SERIAL PRIMARY KEY,
-                    journal_id INTEGER REFERENCES journals(id) ON DELETE CASCADE,
-                    specialty_code VARCHAR(20) NOT NULL,
-                    specialty_name VARCHAR(200)
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_journal_spec_code ON journal_specialties (specialty_code)")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_journal_spec_jid ON journal_specialties (journal_id)")
-            # De-duplicate any pre-existing pairs, then enforce uniqueness so the
-            # additive seeder can ON CONFLICT DO NOTHING on (journal_id, specialty_code).
-            cur.execute("""
-                DELETE FROM journal_specialties a USING journal_specialties b
-                WHERE a.id > b.id AND a.journal_id = b.journal_id
-                  AND a.specialty_code = b.specialty_code
-            """)
-            cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_journal_spec "
-                        "ON journal_specialties (journal_id, specialty_code)")
-            _seed_journals(cur)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS yangiliklar (
-                    id SERIAL PRIMARY KEY,
-                    title VARCHAR(500) NOT NULL,
-                    content TEXT,
-                    summary VARCHAR(1000),
-                    image_url VARCHAR(500),
-                    source_url VARCHAR(500),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    is_published BOOLEAN DEFAULT TRUE
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_yangiliklar_created ON yangiliklar(created_at)")
-            cur.execute("ALTER TABLE yangiliklar ADD COLUMN IF NOT EXISTS image_data TEXT")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS vacancies (
-                    id SERIAL PRIMARY KEY,
-                    title VARCHAR(500) NOT NULL,
-                    organization VARCHAR(500) NOT NULL,
-                    location VARCHAR(300),
-                    specialty VARCHAR(300),
-                    requirements TEXT,
-                    description TEXT,
-                    salary VARCHAR(200),
-                    contact_info VARCHAR(500),
-                    contact_url VARCHAR(500),
-                    vacancy_type VARCHAR(100) DEFAULT 'full_time',
-                    is_published BOOLEAN DEFAULT TRUE,
-                    deadline DATE,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_vacancies_created ON vacancies(created_at)")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS olim_profiles (
-                    id SERIAL PRIMARY KEY,
-                    olim_name VARCHAR(500) NOT NULL UNIQUE,
-                    photo_url VARCHAR(500),
-                    bio TEXT,
-                    scopus_url VARCHAR(500),
-                    wos_url VARCHAR(500),
-                    scholar_url VARCHAR(500),
-                    youtube_url VARCHAR(500),
-                    facebook_url VARCHAR(500),
-                    twitter_url VARCHAR(500),
-                    instagram_url VARCHAR(500),
-                    telegram_url VARCHAR(500),
-                    pinterest_url VARCHAR(500),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS olim_maqolalar (
-                    id SERIAL PRIMARY KEY,
-                    olim_name VARCHAR(500) NOT NULL,
-                    title VARCHAR(1000) NOT NULL,
-                    authors TEXT,
-                    journal VARCHAR(500),
-                    year INTEGER,
-                    citations INTEGER DEFAULT 0,
-                    url VARCHAR(500),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS olim_konferensiyalar (
-                    id SERIAL PRIMARY KEY,
-                    olim_name VARCHAR(500) NOT NULL,
-                    title VARCHAR(1000) NOT NULL,
-                    conference_name VARCHAR(500),
-                    location VARCHAR(500),
-                    date DATE,
-                    url VARCHAR(500),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS olim_ish_faoliyati (
-                    id SERIAL PRIMARY KEY,
-                    olim_name VARCHAR(500) NOT NULL,
-                    position VARCHAR(500) NOT NULL,
-                    organization VARCHAR(500),
-                    start_date DATE,
-                    end_date DATE,
-                    is_current BOOLEAN DEFAULT FALSE,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS olim_rasmlar (
-                    id SERIAL PRIMARY KEY,
-                    olim_name VARCHAR(500) NOT NULL,
-                    image_url VARCHAR(500) NOT NULL,
-                    caption VARCHAR(500),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            for _t in ("olim_maqolalar", "olim_konferensiyalar", "olim_ish_faoliyati", "olim_rasmlar"):
-                cur.execute(
-                    f"CREATE INDEX IF NOT EXISTS idx_{_t}_name ON {_t}(olim_name)"
-                )
-            # ── Cabinet (researcher portfolio) ──
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS cabinet_users (
-                    id SERIAL PRIMARY KEY,
-                    email VARCHAR(255) UNIQUE,
-                    password_hash VARCHAR(255),
-                    telegram_id BIGINT UNIQUE,
-                    telegram_username VARCHAR(100),
-                    telegram_first_name VARCHAR(100),
-                    olim_name VARCHAR(500),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    last_login TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cur.execute("ALTER TABLE cabinet_users ADD COLUMN IF NOT EXISTS google_id VARCHAR(100)")
-            cur.execute("ALTER TABLE cabinet_users ADD COLUMN IF NOT EXISTS photo_url VARCHAR(500)")
-            for _col, _typ in (
-                ('first_name', 'VARCHAR(200)'), ('last_name', 'VARCHAR(200)'),
-                ('patronymic', 'VARCHAR(200)'), ('title', 'VARCHAR(200)'),
-                ('position', 'VARCHAR(300)'), ('institution', 'VARCHAR(500)'),
-                ('birth_year', 'INTEGER'), ('orcid_url', 'VARCHAR(500)'),
-                ('website_url', 'VARCHAR(500)'), ('cabinet_user_id', 'INTEGER'),
-                ('academic_degree', 'VARCHAR(50)'), ('academic_rank', 'VARCHAR(100)'),
-                ('magistratura_mavzu', 'VARCHAR(1000)'),
-                ('magistratura_institution', 'VARCHAR(500)'),
-                ('magistratura_year', 'INTEGER'), ('region', 'VARCHAR(100)'),
-                # Degree-specific dissertation fields (PhD / DSc / magistr) — used
-                # by the cabinet onboarding + dynamic profile sections. Auto-filled
-                # from `dissertations` on claim when the scholar is in our base.
-                ('ixtisoslik', 'VARCHAR(100)'),          # specialization code, e.g. 05.01.01
-                ('dissertatsiya_mavzu', 'TEXT'),         # PhD/DSc dissertation topic
-                ('advisor_name', 'VARCHAR(500)'),        # ilmiy rahbar (PhD supervisor)
-                ('consultant_name', 'VARCHAR(500)'),     # ilmiy maslahatchi (DSc)
-                ('phd_advisor_name', 'VARCHAR(500)'),    # a DSc holder's own PhD advisor
-                ('opponents', 'TEXT'),                   # opponents (free text, ; separated)
-                ('defense_year', 'INTEGER'),             # himoya yili
-                ('yonalish', 'VARCHAR(300)'),            # magistratura direction name
-                ('profile_completed', 'BOOLEAN DEFAULT FALSE'),
-            ):
-                cur.execute(f"ALTER TABLE olim_profiles ADD COLUMN IF NOT EXISTS {_col} {_typ}")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_olim_profiles_olim_name_lower "
-                        "ON olim_profiles (LOWER(TRIM(olim_name)))")
-            # ── Username (vanity URL) tizimi: slug + tarix ──
-            cur.execute("ALTER TABLE olim_profiles ADD COLUMN IF NOT EXISTS slug VARCHAR(30)")
-            cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_olim_slug "
-                        "ON olim_profiles(slug) WHERE slug IS NOT NULL")
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS slug VARCHAR(30)")
-            cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_user_slug "
-                        "ON users(slug) WHERE slug IS NOT NULL")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS username_history (
-                    id SERIAL PRIMARY KEY,
-                    profile_id INTEGER REFERENCES olim_profiles(id) ON DELETE CASCADE,
-                    old_slug VARCHAR(30),
-                    new_slug VARCHAR(30),
-                    changed_at TIMESTAMP DEFAULT NOW()
-                )""")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_username_history_old "
-                        "ON username_history(old_slug)")
-            # Shogirdlar (students) — per-scholar list, keyed by olim_name like the
-            # other olim_* portfolio tables. CRUD lives in cabinet.py.
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS olim_shogirdlar (
-                    id SERIAL PRIMARY KEY,
-                    olim_name VARCHAR(500) NOT NULL,
-                    student_name VARCHAR(500) NOT NULL,
-                    degree VARCHAR(50),
-                    year INTEGER,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            # degree allaqachon 'Magistr'/'PhD'/'DSc' qiymatlarini qabul qiladi
-            # (cabinet.html formasida); mavzu/holati — magistratura talabalarini
-            # profilda F.I.Sh | Mavzu | Yil | Holat ko'rinishida chiqarish uchun.
-            cur.execute("ALTER TABLE olim_shogirdlar ADD COLUMN IF NOT EXISTS mavzu VARCHAR(500)")
-            cur.execute("ALTER TABLE olim_shogirdlar ADD COLUMN IF NOT EXISTS holati VARCHAR(50) DEFAULT 'jarayonda'")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_olim_shogirdlar_name "
-                        "ON olim_shogirdlar(olim_name)")
-            indexes = [
-                ("idx_dissertations_olim",         "olim"),
-                ("idx_dissertations_ixtisoslik",    "ixtisoslik"),
-                ("idx_dissertations_ilmiy_rahbar",  "ilmiy_rahbar"),
-                ("idx_dissertations_daraja",        "daraja"),
-                ("idx_dissertations_oak_id",        "oak_id"),
-                ("idx_dissertations_sana",          "sana"),
-            ]
-            for idx_name, col in indexes:
-                cur.execute(
-                    f"CREATE INDEX IF NOT EXISTS {idx_name} ON dissertations({col})"
-                )
-            cur.execute("""
-                CREATE INDEX IF NOT EXISTS idx_fts ON dissertations
-                USING gin(to_tsvector('simple',
-                    coalesce(olim,'') || ' ' ||
-                    coalesce(mavzu,'') || ' ' ||
-                    coalesce(ilmiy_rahbar,'') || ' ' ||
-                    coalesce(muassasa,'')
-                ))
-            """)
-            # pg_trgm for fast ILIKE / LIKE search
-            cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-            trgm_indexes = [
-                ("idx_trgm_olim",     "LOWER(TRIM(olim))"),
-                ("idx_trgm_mavzu",    "LOWER(TRIM(mavzu))"),
-                ("idx_trgm_rahbar",   "LOWER(TRIM(ilmiy_rahbar))"),
-                ("idx_trgm_muassasa", "LOWER(TRIM(muassasa))"),
-                ("idx_trgm_opp1",     "LOWER(TRIM(COALESCE(opponent_1,'')))"),
-                ("idx_trgm_opp2",     "LOWER(TRIM(COALESCE(opponent_2,'')))"),
-                ("idx_trgm_opp3",     "LOWER(TRIM(COALESCE(opponent_3,'')))"),
-            ]
-            for idx_name, expr in trgm_indexes:
-                cur.execute(
-                    f"CREATE INDEX IF NOT EXISTS {idx_name} "
-                    f"ON dissertations USING gin(({expr}) gin_trgm_ops)"
-                )
-            # Journal verification: registry columns, suspect publisher list,
-            # search log (journals + olim_maqolalar must already exist).
-            from blueprints.journal_check import ensure_schema as _jv_ensure_schema
-            _jv_ensure_schema(cur)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS blog_posts (
-                    id SERIAL PRIMARY KEY,
-                    title VARCHAR(500) NOT NULL,
-                    slug VARCHAR(500) UNIQUE,
-                    summary VARCHAR(1000),
-                    content TEXT NOT NULL,
-                    category VARCHAR(100),
-                    image_url VARCHAR(500),
-                    author VARCHAR(200) DEFAULT 'Olimlar.uz jamoasi',
-                    views INTEGER DEFAULT 0,
-                    is_published BOOLEAN DEFAULT TRUE,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_blog_created ON blog_posts(created_at)")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS course_subscribers (
-                    id SERIAL PRIMARY KEY,
-                    email VARCHAR(255) NOT NULL UNIQUE,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            # Planned-course catalogue + demand tracking. Courses were formerly
-            # hardcoded in templates/courses.html; now DB-backed so we can measure
-            # interest (course_interest) and page views (course_views) per course
-            # BEFORE producing them — the owner prioritises by real demand.
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS courses (
-                    id SERIAL PRIMARY KEY,
-                    title VARCHAR(300) NOT NULL,
-                    description VARCHAR(600),
-                    icon VARCHAR(16),
-                    status VARCHAR(20) DEFAULT 'planned',
-                    progress_percent INTEGER DEFAULT 0,
-                    sort_order INTEGER DEFAULT 0,
-                    is_active BOOLEAN DEFAULT TRUE,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS course_interest (
-                    id SERIAL PRIMARY KEY,
-                    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE(course_id, user_id)
-                )
-            """)
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS course_views (
-                    course_id INTEGER PRIMARY KEY REFERENCES courses(id) ON DELETE CASCADE,
-                    view_count BIGINT DEFAULT 0
-                )
-            """)
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_course_interest_course ON course_interest(course_id)")
-            # Region (viloyat) for registered main-site users — collected via the
-            # mandatory post-registration popup for geography analytics.
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS region VARCHAR(100)")
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS visit_count INTEGER DEFAULT 0")
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_id BIGINT")
-            cur.execute(
-                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_telegram_id "
-                "ON users(telegram_id) WHERE telegram_id IS NOT NULL")
-            # Acquisition-source survey (see migrations/add_acquisition_survey.sql):
-            # one-time post-signup "Bizni qayerdan bildingiz?" attribution modal.
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_source VARCHAR(32)")
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_source_other TEXT")
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_survey_shown_at TIMESTAMP")
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_survey_answered_at TIMESTAMP")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_users_acquisition_source ON users(acquisition_source)")
-        conn.commit()
-        conn.close()
-    except Exception:
-        pass
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM survey_questions")
+                if (cur.fetchone()[0] or 0) == 0:
+                    _survey_seed = [
+                        ('Platforma sizga maqul kelayaptimi?', 1, 1),
+                        ('Aniq izlaganingizni topa oldingizmi?', 1, 2),
+                        ('Sayt interfeysi qulaymi?', 1, 3),
+                        ('Kurslar bo\'limi sizga maqulmi?', 2, 1),
+                        ('Yangiliklar bo\'limini kuzatib borasizmi?', 2, 2),
+                        ('Portfoliyoingizni shakllantirdingizmi?', 2, 3),
+                        ('AI mavzu tahlili foydali bo\'ldimi?', 3, 1),
+                        ('Ilmiy shajara funksiyasini ko\'rdingizmi?', 3, 2),
+                        ('Platformani boshqalarga tavsiya qilarmidingiz?', 3, 3),
+                        ('Qidiruv natijalaridan qoniqasizmi?', 4, 1),
+                        ('Olim profil sahifasi sizga foydali bo\'ldimi?', 4, 2),
+                        ('Saytda yana nima bo\'lishini xohlaysiz?', 4, 3),
+                        ('Statistika sahifasi tushunarli ekanmi?', 5, 1),
+                        ('Blog maqolalari foydali ekanmi?', 5, 2),
+                        ('Telegram login qulaymi yoki boshqa usul ham kerakmi?', 5, 3),
+                    ]
+                    for _qt, _qg, _qo in _survey_seed:
+                        cur.execute(
+                            "INSERT INTO survey_questions (question_text, question_group, question_order) "
+                            "VALUES (%s, %s, %s)", (_qt, _qg, _qo))
+                cur.execute("UPDATE institution_map SET canonical_name = cyrillic_name "
+                            "WHERE canonical_name IS NULL")
+                _seed_universities(cur)
+                _seed_journals(cur)
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as exc:
+        _log_silent(exc)
 
 
 def _seed_blog_posts():
@@ -1705,7 +1135,7 @@ def _seed_courses():
 
 
 if APP_ENV == "development":
-    _run_startup_migrations()
+    _seed_dev_data()
     _seed_blog_posts()
     _seed_courses()
 
@@ -3264,20 +2694,6 @@ def genealogy_page(name):
     return render_template('genealogy.html', olim_name=name.strip())
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def _require_admin():
     # Authorize by the is_admin flag (not a hardcoded username) so every admin
     # account — admin, botir365, Botir_Bakhodirovich — has dashboard access.
@@ -3394,12 +2810,6 @@ def _delete_local_news_image(image_url):
         pass
 
 
-
-
-
-
-
-
 @app.route("/top-olimlar")
 def top_olimlar():
     from data import get_connection, clean_olim_name
@@ -3492,14 +2902,6 @@ def _vacancy_form_values():
     }
 
 
-
-
-
-
-
-
-
-
 @app.route("/contact")
 def contact():
     return render_template("contact.html")
@@ -3531,14 +2933,6 @@ def _blog_form_values():
         "image_url": request.form.get("image_url", "").strip() or None,
         "is_published": bool(request.form.get("is_published")),
     }
-
-
-
-
-
-
-
-
 
 
 @app.route("/api/course-subscribe", methods=["POST"])
@@ -3804,8 +3198,6 @@ def survey_submit_api():
         log_exception(app.logger, "So'rovnoma javobini saqlab bo'lmadi")
         return jsonify({"success": False, "error": "Javobni saqlab bo'lmadi."}), 500
     return jsonify({"success": True, "group_number": group_number})
-
-
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -4445,8 +3837,6 @@ _UNI_EDIT_FIELDS = ['name', 'short_name', 'website', 'city', 'region', 'universi
                     'instagram', 'facebook', 'youtube', 'rector_photo_url']
 
 
-
-
 def _uni_form_values():
     vals = {}
     for f in _UNI_EDIT_FIELDS:
@@ -4459,18 +3849,6 @@ def _uni_form_values():
             except (TypeError, ValueError):
                 vals[intf] = None
     return vals
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -4551,16 +3929,6 @@ def _save_journal_specialties(cur, journal_id):
             cur.execute(
                 "INSERT INTO journal_specialties (journal_id, specialty_code, specialty_name) "
                 "VALUES (%s, %s, %s)", (journal_id, code, SPECIALTY_NAMES[code]))
-
-
-
-
-
-
-
-
-
-
 
 
 if __name__ == "__main__":

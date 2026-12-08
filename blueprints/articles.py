@@ -6,8 +6,8 @@ dan butunlay boshqa narsa: bu yerda saytning O'Z maqolalar bazasi — admin qo'l
 joylashtiradigan, huquqi tekshirilgan ochiq PDF maqolalar katalogi.
 
 Konvensiyalar (grants/conferences/saved bilan bir xil):
-  * Sxema lazy + idempotent (_ensure_schema) — migrations/008_create_article_catalog.sql
-    bilan AYNAN bir xil DDL; server birinchi so'rovda self-migrate qiladi.
+  * Sxema — migrations/ (008_create_article_catalog.sql va keyingilari),
+    scripts/migrate.py orqali qo'llanadi; kodda DDL yo'q.
   * DB — data.get_connection() (PostgreSQL, psycopg2; ORM yo'q).
   * users ga FK yo'q (users legacy SQLite'da — saved.py bilan bir xil sabab).
   * Admin avtorizatsiyasi — app._require_admin() (is_admin flagi).
@@ -72,7 +72,6 @@ MAX_PAGE = 500                 # sahifalash chegarasi — cheksiz OFFSET skaniga
 MAX_AUTHORS = 40
 MAX_EXTRA_FIELDS = 5
 
-_schema_ready = False
 _trgm_checked = None           # None — hali tekshirilmagan; bool — natija
 
 # Sort tanlovlari: kalit -> (yorliq, ORDER BY). Kalit oq ro'yxatdan tashqarida
@@ -107,191 +106,6 @@ PDF_STREAM_MAX_AGE = 3600
 
 
 # ── Sxema ────────────────────────────────────────────────────────────────────
-
-def _ensure_schema(cur):
-    """migrations/008 bilan bir xil DDL, idempotent (grants konvensiyasi)."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS scientific_fields (
-            id                SERIAL PRIMARY KEY,
-            parent_id         INTEGER REFERENCES scientific_fields(id) ON DELETE RESTRICT,
-            name_uz           TEXT         NOT NULL,
-            name_uz_cyrillic  TEXT,
-            name_ru           TEXT,
-            code              VARCHAR(32),
-            slug              VARCHAR(200) NOT NULL UNIQUE,
-            level             SMALLINT     NOT NULL DEFAULT 1,
-            description       TEXT,
-            sort_order        INTEGER      NOT NULL DEFAULT 0,
-            is_active         BOOLEAN      NOT NULL DEFAULT TRUE,
-            source_name       TEXT,
-            source_url        TEXT,
-            source_updated_at DATE,
-            created_at        TIMESTAMP    NOT NULL DEFAULT NOW(),
-            updated_at        TIMESTAMP    NOT NULL DEFAULT NOW()
-        )""")
-    # Migratsiya 008 — manba (provenance) ustunlari. OAK dataseti import
-    # qilinganda har bir yo'nalish qayerdan kelgani kuzatiladi.
-    for column, ddl in (
-            ('raw_name', 'TEXT'),
-            ('source_line', 'INTEGER'),
-            ('source_sha256', 'CHAR(64)'),
-            ('review_status', 'VARCHAR(24)'),
-            ('reviewed_by', 'INTEGER'),
-            ('reviewed_at', 'TIMESTAMP'),
-            ('missing_parent_code', 'VARCHAR(32)')):
-        cur.execute(f"ALTER TABLE scientific_fields "
-                    f"ADD COLUMN IF NOT EXISTS {column} {ddl}")
-    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_scientific_fields_code "
-                "ON scientific_fields (code) WHERE code IS NOT NULL AND code <> ''")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_scientific_fields_review "
-                "ON scientific_fields (review_status)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_scientific_fields_missing_parent "
-                "ON scientific_fields (missing_parent_code) "
-                "WHERE missing_parent_code IS NOT NULL")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_scientific_fields_code_sort "
-                "ON scientific_fields (code)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_scientific_fields_parent "
-                "ON scientific_fields (parent_id)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_scientific_fields_level "
-                "ON scientific_fields (level, sort_order)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_scientific_fields_active "
-                "ON scientific_fields (is_active) WHERE is_active")
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS scientific_articles (
-            id                  SERIAL PRIMARY KEY,
-            title               TEXT         NOT NULL,
-            title_uz            TEXT,
-            slug                VARCHAR(220) NOT NULL UNIQUE,
-            abstract            TEXT,
-            keywords            TEXT,
-            language            VARCHAR(8)   NOT NULL DEFAULT 'uz',
-            publication_year    INTEGER,
-            publication_date    DATE,
-            journal_name        TEXT,
-            volume              VARCHAR(50),
-            issue               VARCHAR(50),
-            pages               VARCHAR(50),
-            doi                 VARCHAR(255),
-            external_url        TEXT,
-            pdf_path            TEXT,
-            pdf_original_name   TEXT,
-            pdf_size            BIGINT,
-            pdf_mime_type       VARCHAR(100),
-            checksum_sha256     CHAR(64),
-            license_type        VARCHAR(40)  NOT NULL DEFAULT 'unknown',
-            license_url         TEXT,
-            access_type         VARCHAR(40)  NOT NULL DEFAULT 'metadata_only',
-            version_type        VARCHAR(40)  NOT NULL DEFAULT 'other',
-            source_type         VARCHAR(40)  NOT NULL DEFAULT 'other_verified_source',
-            source_name         TEXT,
-            source_url          TEXT,
-            copyright_note      TEXT,
-            permission_note     TEXT,
-            rights_confirmed_by INTEGER,
-            rights_confirmed_at TIMESTAMP,
-            index_scopus        BOOLEAN      NOT NULL DEFAULT FALSE,
-            index_wos           BOOLEAN      NOT NULL DEFAULT FALSE,
-            index_doaj          BOOLEAN      NOT NULL DEFAULT FALSE,
-            index_other         TEXT,
-            verification_status VARCHAR(24)  NOT NULL DEFAULT 'draft',
-            publication_status  VARCHAR(24)  NOT NULL DEFAULT 'draft',
-            is_featured         BOOLEAN      NOT NULL DEFAULT FALSE,
-            view_count          INTEGER      NOT NULL DEFAULT 0,
-            download_count      INTEGER      NOT NULL DEFAULT 0,
-            created_by          INTEGER,
-            reviewed_by         INTEGER,
-            reviewed_at         TIMESTAMP,
-            created_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
-            updated_at          TIMESTAMP    NOT NULL DEFAULT NOW()
-        )""")
-    cur.execute("ALTER TABLE scientific_articles "
-                "ADD COLUMN IF NOT EXISTS title_uz TEXT")
-    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_scientific_articles_doi "
-                "ON scientific_articles (doi) WHERE doi IS NOT NULL")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_checksum "
-                "ON scientific_articles (checksum_sha256) WHERE checksum_sha256 IS NOT NULL")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_public ON scientific_articles "
-                "(publication_status, verification_status, publication_year DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_year "
-                "ON scientific_articles (publication_year DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_language "
-                "ON scientific_articles (language)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_journal "
-                "ON scientific_articles (journal_name)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_created "
-                "ON scientific_articles (created_at DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_views "
-                "ON scientific_articles (view_count DESC)")
-
-    # Migratsiya 009 — tashqi identifikatorlar va metadata provenance.
-    # Xom API javobi bu yerga SAQLANMAYDI; `metadata_source_summary` faqat
-    # "qaysi maydon qaysi provayderdan" xaritasi (§19, §20).
-    for column, ddl in (
-            ('openalex_id', 'VARCHAR(32)'),
-            ('crossref_member_id', 'VARCHAR(32)'),
-            ('primary_issn', 'VARCHAR(20)'),
-            ('is_retracted', 'BOOLEAN NOT NULL DEFAULT FALSE'),
-            ('citation_count', 'INTEGER'),
-            ('citation_count_source', 'VARCHAR(24)'),
-            ('citation_count_checked_at', 'TIMESTAMP'),
-            ('metadata_last_synced_at', 'TIMESTAMP'),
-            ('metadata_source_summary', 'JSONB')):
-        cur.execute(f"ALTER TABLE scientific_articles "
-                    f"ADD COLUMN IF NOT EXISTS {column} {ddl}")
-    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_scientific_articles_openalex "
-                "ON scientific_articles (openalex_id) "
-                "WHERE openalex_id IS NOT NULL AND openalex_id <> ''")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_primary_issn "
-                "ON scientific_articles (primary_issn) "
-                "WHERE primary_issn IS NOT NULL")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_retracted "
-                "ON scientific_articles (is_retracted) WHERE is_retracted")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_articles_metadata_synced "
-                "ON scientific_articles (metadata_last_synced_at NULLS FIRST)")
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS article_authors (
-            id                  SERIAL PRIMARY KEY,
-            article_id          INTEGER NOT NULL REFERENCES scientific_articles(id) ON DELETE CASCADE,
-            author_name         TEXT    NOT NULL,
-            author_order        INTEGER NOT NULL DEFAULT 1,
-            orcid               VARCHAR(64),
-            affiliation         TEXT,
-            linked_user_id      INTEGER,
-            linked_scientist_id INTEGER,
-            is_corresponding    BOOLEAN NOT NULL DEFAULT FALSE,
-            created_at          TIMESTAMP NOT NULL DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_authors_article "
-                "ON article_authors (article_id, author_order)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_authors_name "
-                "ON article_authors (author_name)")
-    # Migratsiya 009 — OpenAlex muallif ID'si. Institutlar alohida modelga
-    # majburan normalizatsiya QILINMAYDI: `affiliation` matni yetarli (§18).
-    cur.execute("ALTER TABLE article_authors "
-                "ADD COLUMN IF NOT EXISTS openalex_author_id VARCHAR(32)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_authors_openalex "
-                "ON article_authors (openalex_author_id) "
-                "WHERE openalex_author_id IS NOT NULL")
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS article_scientific_fields (
-            id                  SERIAL PRIMARY KEY,
-            article_id          INTEGER NOT NULL REFERENCES scientific_articles(id) ON DELETE CASCADE,
-            scientific_field_id INTEGER NOT NULL REFERENCES scientific_fields(id) ON DELETE RESTRICT,
-            is_primary          BOOLEAN NOT NULL DEFAULT FALSE,
-            created_at          TIMESTAMP NOT NULL DEFAULT NOW(),
-            UNIQUE (article_id, scientific_field_id)
-        )""")
-    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_article_primary_field "
-                "ON article_scientific_fields (article_id) WHERE is_primary")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_fields_field "
-                "ON article_scientific_fields (scientific_field_id)")
-    _schema_ready = True
 
 
 def _fuzzy_available(cur):
@@ -682,7 +496,6 @@ def catalog():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             where_sql, params = _catalog_filters(cur)
             total, articles = _fetch_catalog(cur, where_sql, params, page, per_page, sort_key)
@@ -759,7 +572,6 @@ def fields_index():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             tree, rows = _field_tree(cur)
             cur.execute(f"SELECT COUNT(*) FROM scientific_articles a WHERE {PUBLIC_WHERE}")
@@ -879,7 +691,6 @@ def field_detail(slug):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             tree, rows = _field_tree(cur)
             rows_by_id = {r['id']: r for r in rows}
@@ -986,7 +797,6 @@ def article_detail(slug):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             article = _load_article(cur, slug=slug)
             if article is None:
@@ -1053,7 +863,6 @@ def article_read(slug):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             article = _load_article(cur, slug=slug)
             if article is None or not article['can_read_pdf']:
@@ -1098,7 +907,6 @@ def article_pdf_stream(slug):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             _article, path = _public_pdf_or_404(cur, slug)
     finally:
@@ -1127,7 +935,6 @@ def article_file(slug):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             article, path = _public_pdf_or_404(cur, slug)
             cur.execute("UPDATE scientific_articles SET download_count = download_count + 1 "
@@ -1637,7 +1444,6 @@ def _existing_article_for_doi(doi, openalex_id=None):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             if openalex_id:
                 cur.execute("SELECT id, title, slug FROM scientific_articles "
@@ -1962,7 +1768,6 @@ def admin_articles():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             cur.execute(f"SELECT COUNT(*) FROM scientific_articles a WHERE {where_sql}", params)
             total = int(cur.fetchone()[0])
@@ -1994,7 +1799,6 @@ def admin_article_new():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             if request.method == 'GET':
                 return render_template('admin/article_form.html', edit_mode=False,
@@ -2050,7 +1854,6 @@ def admin_article_edit(article_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             existing = _load_article(cur, article_id=article_id, public_only=False)
             if existing is None:
@@ -2114,7 +1917,6 @@ def admin_article_review(article_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             article = _load_article(cur, article_id=article_id, public_only=False)
             if article is None:
@@ -2157,7 +1959,6 @@ def admin_article_preview(article_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             article = _load_article(cur, article_id=article_id, public_only=False)
             if article is None:
@@ -2185,7 +1986,6 @@ def admin_article_delete(article_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("""UPDATE scientific_articles
                               SET publication_status = 'archived', updated_at = NOW()
                             WHERE id = %s""", (article_id,))
@@ -2234,7 +2034,6 @@ def admin_fields():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             tree, rows = _field_tree(cur, only_active=False)
     finally:
@@ -2413,7 +2212,6 @@ def admin_field_new():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             _tree, rows = _field_tree(cur, only_active=False)
             if request.method == 'GET':
@@ -2447,7 +2245,6 @@ def admin_field_edit(field_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             conn.commit()
             _tree, rows = _field_tree(cur, only_active=False)
             existing = next((r for r in rows if r['id'] == field_id), None)
@@ -2484,7 +2281,6 @@ def admin_field_delete(field_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("SELECT COUNT(*) FROM scientific_fields WHERE parent_id = %s",
                         (field_id,))
             children = int(cur.fetchone()[0])

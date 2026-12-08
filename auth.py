@@ -290,7 +290,6 @@ def _login_or_register_telegram_user(tg_id):
         # Telegram chat id — obuna/eslatma xabarlarini bot orqali yuborish
         # uchun (blueprints/subscriptions.py o'qiydi). Xato loginni buzmaydi.
         try:
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id BIGINT")
             cur.execute("UPDATE users SET telegram_chat_id = %s WHERE id = %s",
                         (int(tg_id), user_id))
             conn.commit()

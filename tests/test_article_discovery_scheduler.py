@@ -13,7 +13,6 @@ from services.article_discovery.models import (ArticleDiscoveryQuery,
 from services.article_discovery.scheduler_config import DiscoverySchedulerConfig
 from services.article_discovery.scheduler_state import (FREQUENCY_DAILY, RUN_FAILED,
                                                          RUN_SKIPPED, RUN_SUCCESS)
-from services.article_import import persistence as import_persistence
 from services.article_metadata.models import (LOOKUP_NOT_FOUND, MetadataLookupResult,
                                               NormalizedArticleMetadata, OK, OPENALEX)
 from tests.fake_discovery_scheduler_pg import (DiscoverySchedulerConnection,
@@ -33,9 +32,6 @@ def _fake_fetch(doi, *, cache_get=None, cache_set=None):
 class SchedulerCycleTestCase(unittest.TestCase):
     def setUp(self):
         self.store = new_store()
-        patcher = mock.patch.object(import_persistence, '_schema_ready', True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def _conn(self):
         return DiscoverySchedulerConnection(self.store)

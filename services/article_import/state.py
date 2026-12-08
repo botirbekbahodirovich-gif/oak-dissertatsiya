@@ -70,7 +70,7 @@ BULK_APPROVE_SAFE_STATUSES = frozenset({READY_FOR_REVIEW})
 # ishlanayotgan nomzod bilan TO'QNASHMASLIGI kerak.
 #
 # Bu yagona haqiqat manbai: `migrations/015_article_discovery.sql`dagi partial
-# unique index predicate'i VA `services/article_import/persistence.py:ensure_schema`
+# unique index predicate'i VA `services/article_import/persistence.py` so'rovlari
 # shu YIG'INDIGA mos bo'lishi shart (parity test —
 # `tests/test_article_discovery_migration.py`). Bu yerda o'zgartirilsa, ikkalasi
 # ham qo'lda yangilanishi kerak.

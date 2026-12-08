@@ -1,40 +1,11 @@
 # -*- coding: utf-8 -*-
 """DB qatlami — `article_metadata_sync_runs` va due-article tanlash
 (Phase 2C.3C). Konvensiya `services/article_sync/persistence.py` bilan bir
-xil: xom psycopg2 kursor, ORM yo'q, sxema lazy + idempotent.
+xil: xom psycopg2 kursor, ORM yo'q, sxema migrations/ da.
 """
 from __future__ import annotations
 
 from services.article_sync.scheduler_state import RUN_RUNNING
-
-_schema_ready = False
-
-
-def ensure_schema(cur):
-    """migrations/014 bilan bir xil DDL, idempotent."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS article_metadata_sync_runs (
-            id                  SERIAL PRIMARY KEY,
-            started_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
-            finished_at         TIMESTAMP,
-            status              VARCHAR(24)  NOT NULL DEFAULT 'running',
-            trigger_type        VARCHAR(16)  NOT NULL DEFAULT 'manual_cli',
-            total_selected      INTEGER      NOT NULL DEFAULT 0,
-            processed_count     INTEGER      NOT NULL DEFAULT 0,
-            success_count       INTEGER      NOT NULL DEFAULT 0,
-            partial_count       INTEGER      NOT NULL DEFAULT 0,
-            failed_count        INTEGER      NOT NULL DEFAULT 0,
-            skipped_count       INTEGER      NOT NULL DEFAULT 0,
-            created_at          TIMESTAMP    NOT NULL DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_metadata_sync_runs_started "
-                "ON article_metadata_sync_runs (started_at DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_metadata_sync_runs_status "
-                "ON article_metadata_sync_runs (status)")
-    _schema_ready = True
 
 
 def _dict_row(cur):

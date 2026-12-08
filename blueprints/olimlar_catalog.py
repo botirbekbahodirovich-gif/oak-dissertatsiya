@@ -50,7 +50,6 @@ _log = logging.getLogger(__name__)
 
 _CACHE_TTL = 900          # 15 daqiqa
 _scholars_cache = {'data': None, 'facets': None, 'audit': [], 'timestamp': 0}
-_schema_ready = False
 
 PER_PAGE_LIST = 24
 GROUP_CARD_CHUNK = 12
@@ -79,26 +78,6 @@ _YEAR_SQL = (
 
 
 # ── Schema (lazy) ────────────────────────────────────────────────────────────
-
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS scholar_follows (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            scholar_name VARCHAR(300) NOT NULL,
-            created_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, scholar_name)
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_scholar_follows_name "
-                "ON scholar_follows(LOWER(scholar_name))")
-    # Google Scholar profil havolasi — foydalanuvchi kabinetda kiritadi (Part 6)
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS "
-                "google_scholar_url VARCHAR(500)")
-    _schema_ready = True
 
 
 # ── Sparkline (server-render SVG) ────────────────────────────────────────────
@@ -148,7 +127,6 @@ def _build_cache():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 conn.commit()
 
                 # 1) Baza agregatsiya (rahbar bo'yicha)
@@ -528,7 +506,6 @@ def _user_follows():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("SELECT LOWER(scholar_name) FROM scholar_follows WHERE user_id = %s",
                             (current_user.id,))
                 return {r[0] for r in cur.fetchall()}
@@ -661,7 +638,6 @@ def api_follow(slug):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("DELETE FROM scholar_follows WHERE user_id = %s "
                             "AND LOWER(scholar_name) = LOWER(%s)",
                             (current_user.id, target))
@@ -700,7 +676,6 @@ def notify_scholar_follows(new_defenses, dry_run=False, report=None):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 # faqat kuzatilayotgan rahbarlar
                 cur.execute(
                     "SELECT LOWER(scholar_name), user_id FROM scholar_follows "

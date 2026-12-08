@@ -9,7 +9,7 @@ Identity: scholar attributes live on `olim_profiles`, keyed by
 `cabinet_user_id` (NOT on the users table). We resolve the visitor through the
 cabinet session, bridging a main-site Flask-Login user into a cabinet identity
 when needed — the same pattern reminders/grants use. The chosen supervisor is
-stored in `olim_profiles.supervisor_preference` (self-migrated below), with a
+stored in `olim_profiles.supervisor_preference` (migrations/000), with a
 fallback to the existing `advisor_name` on read.
 
 Routes:
@@ -34,18 +34,6 @@ _MAX_NAME = 100
 _PER_PAGE = 10         # client-side; the API returns the full list
 _CACHE_TTL = 6 * 3600  # 6 soat
 _YEAR_RE = re.compile(r'(19|20)\d{2}')
-
-_schema_ready = False
-
-
-# ── schema (lazy, idempotent — mirrors migrations/add_supervisor_to_profiles.sql)
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("ALTER TABLE olim_profiles "
-                "ADD COLUMN IF NOT EXISTS supervisor_preference VARCHAR(200)")
-    _schema_ready = True
 
 
 # ── identity ────────────────────────────────────────────────────────────────
@@ -74,7 +62,6 @@ def _saved_supervisor(uid):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute(
                     "SELECT COALESCE(NULLIF(TRIM(supervisor_preference), ''), "
                     "                NULLIF(TRIM(advisor_name), '')) "
@@ -215,7 +202,6 @@ def set_supervisor():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("SELECT id FROM olim_profiles "
                             "WHERE cabinet_user_id = %s LIMIT 1", (uid,))
                 row = cur.fetchone()

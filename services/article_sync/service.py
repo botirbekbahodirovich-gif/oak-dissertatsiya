@@ -59,7 +59,6 @@ def check_article_metadata(cur, article_id, actor_id, *, actor_type=ACTOR_ADMIN,
     except ValueError as exc:
         raise ArticleSyncError('invalid_actor', str(exc)) from exc
 
-    persistence.ensure_schema(cur)
     article = persistence.get_article_for_sync(cur, article_id)
     if article is None:
         raise ArticleSyncError('not_found', 'Maqola topilmadi.')
@@ -91,7 +90,6 @@ def check_article_metadata(cur, article_id, actor_id, *, actor_type=ACTOR_ADMIN,
 def get_sync_result(cur, article_id, sync_id):
     """Saqlangan sync yozuvini `MetadataSyncResult`ga qayta ochadi (UI uchun,
     masalan sahifa yangilangandan keyin)."""
-    persistence.ensure_schema(cur)
     row = persistence.get_sync(cur, sync_id)
     if row is None or row['article_id'] != article_id:
         raise ArticleSyncError('not_found', 'Sinxronizatsiya yozuvi topilmadi.')
@@ -108,7 +106,6 @@ def get_sync_result_row(cur, sync_id):
     JSON-parse qilingan oddiy dict ro'yxati (shablon uchun qulay); `is_stale`
     va `queue_state` — `services.article_sync.state` orqali DETERMINISTIK
     hisoblanadi, qayta saqlanmaydi."""
-    persistence.ensure_schema(cur)
     row = persistence.get_sync(cur, sync_id)
     if row is None:
         return None
@@ -130,7 +127,6 @@ def apply_article_metadata_changes(cur, article_id, sync_id, actor_id,
     qiymatdan EMAS) qo'llaydi (§16). Stale-himoya (§17) va idempotency
     (§18) MAJBURIY tekshiriladi.
     """
-    persistence.ensure_schema(cur)
     sync = persistence.get_sync(cur, sync_id)
     if sync is None or sync['article_id'] != article_id:
         raise ArticleSyncError('not_found', 'Sinxronizatsiya yozuvi topilmadi.')
@@ -197,7 +193,6 @@ def apply_article_metadata_changes(cur, article_id, sync_id, actor_id,
 def list_sync_history(cur, article_id, limit=10, offset=0):
     """(rows, total) — bitta maqolaning TO'LIQ tarixi, sahifalangan (§17).
     Xom API javobi yo'q — faqat saqlangan diff xulosasi."""
-    persistence.ensure_schema(cur)
     return persistence.list_syncs_for_article(cur, article_id, limit=limit,
                                               offset=offset)
 
@@ -205,7 +200,6 @@ def list_sync_history(cur, article_id, limit=10, offset=0):
 def dismiss_sync_result(cur, sync_id, actor_id, reason=None):
     """"Ko'rib chiqildi, o'zgartirishsiz yopish" (§12). Maqolani RAD ETMAYDI —
     faqat shu sync candidate yopiladi; tarix o'chirilmaydi."""
-    persistence.ensure_schema(cur)
     sync = persistence.get_sync(cur, sync_id)
     if sync is None:
         raise ArticleSyncError('not_found', 'Sinxronizatsiya yozuvi topilmadi.')
@@ -230,7 +224,6 @@ def list_dashboard(cur, **filters):
     bitta policy/state helper ishlat"). `is_stale` allaqachon SQL'da
     hisoblangan (`persistence._LATEST_SYNC_CTE`).
     """
-    persistence.ensure_schema(cur)
     rows, total = persistence.list_dashboard(cur, **filters)
     for row in rows:
         row['queue_state'] = derive_queue_state(row, is_stale=row.get('is_stale'))
@@ -238,7 +231,6 @@ def list_dashboard(cur, **filters):
 
 
 def get_dashboard_summary(cur):
-    persistence.ensure_schema(cur)
     return persistence.get_dashboard_summary(cur)
 
 

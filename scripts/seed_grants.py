@@ -384,8 +384,8 @@ if __name__ == '__main__':
     try:
         with conn.cursor() as cur:
             sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-            from blueprints.grants import _ensure_schema
-            _ensure_schema(cur)
+            from blueprints.grants import _sync_grant_data  # tables: scripts/migrate.py
+            _sync_grant_data(cur)
             n = upsert_seed(cur, SEED_GRANTS)
         conn.commit()
         print(f'Seed OK: {n} ta yangi grant ({len(SEED_GRANTS)} tadan)')

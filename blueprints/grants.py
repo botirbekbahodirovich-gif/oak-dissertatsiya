@@ -7,9 +7,9 @@ source_url, requirements_json, provider) stay valid; v2 adds rich columns
 (slug, title_uz, organization, academic_levels[], documents_checklist JSONB,
 stipend_amount, view_count, is_featured, …) with legacy fallbacks at read time.
 
-Schema is created/migrated lazily on first request (idempotent — mirrors
-migrations/add_grants_tables.sql), so the server self-migrates without a
-manual psql run. Tracking moved to `user_grant_tracking` (richer statuses);
+Schema: migrations/ (000_runtime_schema_baseline.sql, add_grants_tables.sql),
+applied with scripts/migrate.py; _sync_grant_data() only syncs data.
+Tracking moved to `user_grant_tracking` (richer statuses);
 rows from the old `user_tracked_grants` are migrated once and the old table is
 left untouched as history.
 
@@ -43,7 +43,7 @@ from utils.search_helper import build_search_clause
 
 grants_bp = Blueprint('grants', __name__)
 
-_schema_ready = False
+_data_synced = False
 
 PER_PAGE = 12
 
@@ -123,49 +123,18 @@ def _uz_date(d):
     return f'{d.day} {months[d.month - 1]} {d.year}' if d else ''
 
 
-# ── schema (lazy, idempotent — mirrors migrations/add_grants_tables.sql) ────
+# ── data upkeep (schema lives in migrations/) ──────────────────────────────
+#
+# scripts/grant_scraper.py still writes the legacy columns (provider,
+# academic_level, scientific_codes) and leaves slug empty, so once per worker
+# the v2 columns are filled from them. Idempotent: only touches rows that
+# have not been migrated yet. The tables/indexes themselves are created by
+# migrations/000_runtime_schema_baseline.sql + add_grants_tables.sql.
 
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
+def _sync_grant_data(cur):
+    global _data_synced
+    if _data_synced:
         return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS grants (
-            id SERIAL PRIMARY KEY,
-            title TEXT NOT NULL,
-            description TEXT,
-            scientific_codes TEXT,
-            country TEXT,
-            funding_type VARCHAR(20),
-            academic_level VARCHAR(20),
-            application_deadline DATE,
-            source_url TEXT UNIQUE,
-            requirements_json JSONB,
-            provider TEXT,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    for col, typ in (
-        ('title_uz', 'VARCHAR(500)'), ('slug', 'VARCHAR(200)'),
-        ('organization', 'VARCHAR(300)'), ('country_flag', 'VARCHAR(10)'),
-        ('academic_levels', "TEXT[] DEFAULT '{}'"),
-        ('scientific_fields', "TEXT[] DEFAULT '{}'"),
-        ('requirements', 'TEXT'), ('benefits', 'TEXT'),
-        ('documents_checklist', "JSONB DEFAULT '[]'"),
-        ('application_tips', 'TEXT'), ('start_date', 'DATE'),
-        ('stipend_amount', 'VARCHAR(200)'), ('duration', 'VARCHAR(200)'),
-        ('language_requirements', 'VARCHAR(300)'), ('source_id', 'VARCHAR(200)'),
-        ('cover_image_url', 'VARCHAR(500)'), ('tags', "TEXT[] DEFAULT '{}'"),
-        ('view_count', 'INTEGER DEFAULT 0'), ('is_active', 'BOOLEAN DEFAULT TRUE'),
-        ('is_featured', 'BOOLEAN DEFAULT FALSE'), ('created_by', 'INTEGER'),
-        ('updated_at', 'TIMESTAMP DEFAULT NOW()'),
-    ):
-        cur.execute(f'ALTER TABLE grants ADD COLUMN IF NOT EXISTS {col} {typ}')
-    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_grants_slug "
-                "ON grants(slug) WHERE slug IS NOT NULL")
-    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_grants_source_id "
-                "ON grants(source_id) WHERE source_id IS NOT NULL")
-    # legacy → v2 backfill (idempotent: only touches unmigrated rows)
     cur.execute("UPDATE grants SET organization = provider "
                 "WHERE organization IS NULL AND provider IS NOT NULL")
     cur.execute("UPDATE grants SET academic_levels = ARRAY[academic_level] "
@@ -185,22 +154,7 @@ def _ensure_schema(cur):
                     (base_slug, gid))
         slug = f'{base_slug}-{gid}' if cur.fetchone() else base_slug
         cur.execute("UPDATE grants SET slug = %s WHERE id = %s", (slug, gid))
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS user_grant_tracking (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            grant_id INTEGER NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
-            status VARCHAR(30) DEFAULT 'interested'
-                CHECK (status IN ('interested', 'preparing', 'documents_ready',
-                                  'applied', 'accepted', 'rejected')),
-            notes TEXT,
-            tracked_at TIMESTAMP DEFAULT NOW(),
-            updated_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, grant_id)
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_user_grant_tracking_user "
-                "ON user_grant_tracking(user_id)")
+    # one-way copy from the pre-v2 tracking table, if it still exists
     cur.execute("SELECT to_regclass('user_tracked_grants')")
     if cur.fetchone()[0]:
         cur.execute("""
@@ -212,37 +166,7 @@ def _ensure_schema(cur):
             FROM user_tracked_grants
             ON CONFLICT (user_id, grant_id) DO NOTHING
         """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS grant_success_stories (
-            id SERIAL PRIMARY KEY,
-            grant_id INTEGER NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
-            user_id INTEGER,
-            year INTEGER,
-            university_name VARCHAR(300),
-            country VARCHAR(100),
-            testimonial TEXT,
-            is_anonymous BOOLEAN DEFAULT FALSE,
-            is_approved BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_success_stories_grant "
-                "ON grant_success_stories(grant_id)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_grants_deadline_active "
-                "ON grants(application_deadline) WHERE is_active = TRUE")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_grants_country ON grants(country)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_grants_levels "
-                "ON grants USING GIN(academic_levels)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_grants_fields "
-                "ON grants USING GIN(scientific_fields)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_grants_tags ON grants USING GIN(tags)")
-    # Fuzzy/kiril-lotin qidiruv uchun (utils.search_helper.build_search_clause)
-    cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_trgm_grants_title "
-                "ON grants USING gin (lower(title) gin_trgm_ops)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_trgm_grants_org "
-                "ON grants USING gin (lower(COALESCE(organization, provider, '')) gin_trgm_ops)")
-    _schema_ready = True
+    _data_synced = True
 
 
 # ── row normalization ────────────────────────────────────────────────────────
@@ -318,7 +242,7 @@ def _query_grants(cur, args, user_id=None):
         params.extend([field, field + '%', f'%{field}%'])
     q = (args.get('search') or args.get('q') or '').strip()
     if q:
-        # Kiril<->lotin + pg_trgm fuzzy (idx_trgm_grants_title/_org — grants.py _ensure_schema)
+        # Kiril<->lotin + pg_trgm fuzzy (idx_trgm_grants_title/_org — migrations/000)
         search_where, search_params, _order, _order_params = build_search_clause(
             q, ['title', 'title_uz', 'COALESCE(organization, provider)', 'country'])
         where.append(search_where)
@@ -435,7 +359,7 @@ def grants_list():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 uid = current_user.id if getattr(current_user, 'is_authenticated', False) else None
                 cards, total, page, pages = _query_grants(cur, request.args, uid)
                 ctx.update(grants=cards, total=total, page=page, pages=pages)
@@ -551,7 +475,7 @@ def grant_detail(id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_grant_data(cur)
             cur.execute("SELECT slug FROM grants WHERE id = %s", (id,))
             r = cur.fetchone()
         conn.commit()
@@ -568,7 +492,7 @@ def grant_detail_slug(slug):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_grant_data(cur)
             cur.execute("UPDATE grants SET view_count = COALESCE(view_count, 0) + 1 "
                         "WHERE slug = %s", (slug,))
             cur.execute(f"SELECT {_GRANT_COLS}, {_DETAIL_EXTRA} FROM grants "
@@ -594,7 +518,7 @@ def api_grants_v2():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 uid = current_user.id if getattr(current_user, 'is_authenticated', False) else None
                 cards, total, page, pages = _query_grants(cur, request.args, uid)
                 tracking = _tracking_map(cur, uid, [c['id'] for c in cards])
@@ -623,7 +547,7 @@ def api_track(grant_id):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 if untrack:
                     cur.execute("DELETE FROM user_grant_tracking "
                                 "WHERE user_id = %s AND grant_id = %s",
@@ -668,7 +592,7 @@ def api_update_status(grant_id):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 cur.execute(f"UPDATE user_grant_tracking SET {', '.join(sets)}, "
                             f"updated_at = NOW() WHERE user_id = %s AND grant_id = %s",
                             params + [current_user.id, grant_id])
@@ -693,7 +617,7 @@ def api_my_tracked():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 cur.execute(f"""
                     SELECT {_GRANT_COLS}, ugt.status, ugt.notes
                     FROM grants JOIN user_grant_tracking ugt ON ugt.grant_id = grants.id
@@ -722,7 +646,7 @@ def api_deadline_alerts():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 cur.execute("""
                     SELECT g.id, g.slug, COALESCE(g.title_uz, g.title),
                            (g.application_deadline - CURRENT_DATE), ugt.status
@@ -757,7 +681,7 @@ def api_grants_legacy():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 cards, total, _, _ = _query_grants(cur, request.args)
                 items = cards
             conn.commit()
@@ -796,7 +720,7 @@ def track_grant_legacy():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 if request_json.get('action') == 'untrack':
                     cur.execute("DELETE FROM user_grant_tracking "
                                 "WHERE user_id = %s AND grant_id = %s",
@@ -827,7 +751,7 @@ def grant_reminders():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 cur.execute("""
                     SELECT g.id, COALESCE(g.title_uz, g.title),
                            (g.application_deadline - CURRENT_DATE)
@@ -950,7 +874,7 @@ def admin_grants():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 where = 'TRUE'
                 if flt == 'active':
                     where = ("is_active IS NOT FALSE AND (application_deadline IS NULL "
@@ -1001,7 +925,7 @@ def admin_grants_add():
             conn = get_connection()
             try:
                 with conn.cursor() as cur:
-                    _ensure_schema(cur)
+                    _sync_grant_data(cur)
                     if not v['slug']:
                         v['slug'] = generate_slug(v['title'])
                     cur.execute("SELECT 1 FROM grants WHERE slug = %s", (v['slug'],))
@@ -1042,7 +966,7 @@ def admin_grants_edit(id):
             conn = get_connection()
             try:
                 with conn.cursor() as cur:
-                    _ensure_schema(cur)
+                    _sync_grant_data(cur)
                     if not v['slug']:
                         v['slug'] = generate_slug(v['title'], id)
                     cur.execute("SELECT 1 FROM grants WHERE slug = %s AND id <> %s",
@@ -1066,7 +990,7 @@ def admin_grants_edit(id):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 item = _load_admin_grant(cur, id)
             conn.commit()
         finally:
@@ -1090,7 +1014,7 @@ def admin_grants_delete(id):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 cur.execute("UPDATE grants SET is_active = FALSE, updated_at = NOW() "
                             "WHERE id = %s", (id,))
             conn.commit()
@@ -1113,7 +1037,7 @@ def admin_grants_toggle_featured(id):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 cur.execute("UPDATE grants SET is_featured = NOT COALESCE(is_featured, FALSE), "
                             "updated_at = NOW() WHERE id = %s RETURNING is_featured", (id,))
                 r = cur.fetchone()
@@ -1140,7 +1064,7 @@ def admin_grants_seed():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
+                _sync_grant_data(cur)
                 added = upsert_seed(cur, SEED_GRANTS)
             conn.commit()
         finally:

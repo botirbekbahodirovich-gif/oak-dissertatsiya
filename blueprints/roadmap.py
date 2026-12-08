@@ -23,7 +23,6 @@ from app import csrf
 
 roadmap_bp = Blueprint('roadmap', __name__)
 
-_schema_ready = False
 
 # ── SOZLANADIGAN KONSTANTALAR ────────────────────────────────────────────────
 
@@ -86,100 +85,11 @@ TIMELINE_PHASES = [
 ]
 
 
-# ── sxema (lazy, idempotent — Konstruktor patterni) ─────────────────────────
+# ── DB (sxema: migrations/) ─────────────────────────────────────────────────
 
 def _conn():
     from data import get_connection
     return get_connection()
-
-
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
-        return
-    # diss_project_id FK diss_projects'ga tayanadi — toza bazada /reja
-    # /workspace'dan oldin ochilsa ham ishlashi uchun Konstruktor sxemasini
-    # avval kafolatlaymiz (ikkalasi ham idempotent).
-    from blueprints.dissertation import _ensure_schema as _ensure_diss_schema
-    _ensure_diss_schema(cur)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS roadmap_plans (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            degree_type VARCHAR(30) NOT NULL DEFAULT 'phd'
-                CHECK (degree_type IN ('magistr', 'phd', 'dsc')),
-            field_name VARCHAR(300),
-            specialty_code VARCHAR(30),
-            title VARCHAR(600),
-            start_date DATE,
-            target_defense_date DATE,
-            diss_project_id INTEGER REFERENCES diss_projects(id) ON DELETE SET NULL,
-            is_active BOOLEAN DEFAULT TRUE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            updated_at TIMESTAMP DEFAULT NOW()
-        )""")
-    # bitta foydalanuvchi → bitta faol reja (guard invarianti)
-    cur.execute("""CREATE UNIQUE INDEX IF NOT EXISTS uq_roadmap_plans_active
-                   ON roadmap_plans(user_id) WHERE is_active""")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS roadmap_publications (
-            id SERIAL PRIMARY KEY,
-            plan_id INTEGER NOT NULL REFERENCES roadmap_plans(id) ON DELETE CASCADE,
-            pub_type VARCHAR(30) NOT NULL DEFAULT 'maqola_milliy'
-                CHECK (pub_type IN ('maqola_milliy', 'maqola_xalqaro', 'konferensiya')),
-            title VARCHAR(600) NOT NULL,
-            venue VARCHAR(500),
-            status VARCHAR(20) NOT NULL DEFAULT 'reja'
-                CHECK (status IN ('reja', 'yuborilgan', 'qabul', 'chop_etilgan')),
-            year INTEGER,
-            url VARCHAR(600),
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_roadmap_pubs_plan "
-                "ON roadmap_publications(plan_id)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS roadmap_meetings (
-            id SERIAL PRIMARY KEY,
-            plan_id INTEGER NOT NULL REFERENCES roadmap_plans(id) ON DELETE CASCADE,
-            title VARCHAR(500) NOT NULL,
-            meeting_date DATE,
-            notes TEXT,
-            is_done BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_roadmap_meet_plan "
-                "ON roadmap_meetings(plan_id)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS roadmap_conferences (
-            id SERIAL PRIMARY KEY,
-            plan_id INTEGER NOT NULL REFERENCES roadmap_plans(id) ON DELETE CASCADE,
-            name VARCHAR(500) NOT NULL,
-            location VARCHAR(300),
-            event_date DATE,
-            deadline DATE,
-            url VARCHAR(600),
-            status VARCHAR(20) NOT NULL DEFAULT 'reja'
-                CHECK (status IN ('reja', 'yuborilgan', 'qabul', 'qatnashgan')),
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_roadmap_conf_plan "
-                "ON roadmap_conferences(plan_id)")
-    # Konferensiyalar katalogidan qo'shilgan yozuv belgisi (qo'lda kiritilganlar
-    # NULL — mavjud oqim o'zgarmaydi). conferences blueprint ham shu ALTER'ni
-    # o'z tomonida bajaradi; ikkalasi ham IF NOT EXISTS, ziddiyatsiz.
-    cur.execute("ALTER TABLE roadmap_conferences "
-                "ADD COLUMN IF NOT EXISTS source_conference_id INTEGER")
-    # foydalanuvchi o'zgartirgan bosqich muddatlari (default dinamik hisoblanadi)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS roadmap_milestones (
-            id SERIAL PRIMARY KEY,
-            plan_id INTEGER NOT NULL REFERENCES roadmap_plans(id) ON DELETE CASCADE,
-            phase_key VARCHAR(30) NOT NULL,
-            due_date DATE,
-            is_done BOOLEAN DEFAULT FALSE,
-            UNIQUE(plan_id, phase_key)
-        )""")
-    _schema_ready = True
 
 
 # ── yordamchilar ─────────────────────────────────────────────────────────────
@@ -426,7 +336,6 @@ def dashboard():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _fetch_plan(cur, current_user.id)
             if not plan:
                 conn.commit()
@@ -495,7 +404,6 @@ def wizard():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _fetch_plan(cur, current_user.id)
         conn.commit()
     finally:
@@ -577,7 +485,6 @@ def plan_create():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             if _fetch_plan(cur, current_user.id):
                 return jsonify({'success': False,
                                 'error': 'Sizda allaqachon faol reja bor'}), 400
@@ -609,7 +516,6 @@ def plan_update():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             degree = data.get('degree_type') if data.get('degree_type') in DEGREE_LABELS \
                 else plan['degree_type']
@@ -650,7 +556,6 @@ def pub_add():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             cur.execute("""
                 INSERT INTO roadmap_publications
@@ -673,7 +578,6 @@ def pub_update(pid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             status = data.get('status') if data.get('status') in PUB_STATUS_LABELS else None
             if status:
@@ -691,7 +595,6 @@ def pub_delete(pid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             cur.execute("DELETE FROM roadmap_publications WHERE id = %s AND plan_id = %s",
                         (pid, plan['id']))
@@ -713,7 +616,6 @@ def meeting_add():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             cur.execute("""
                 INSERT INTO roadmap_meetings (plan_id, title, meeting_date, notes)
@@ -733,7 +635,6 @@ def meeting_toggle(mid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             cur.execute("UPDATE roadmap_meetings SET is_done = NOT is_done "
                         "WHERE id = %s AND plan_id = %s", (mid, plan['id']))
@@ -749,7 +650,6 @@ def meeting_delete(mid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             cur.execute("DELETE FROM roadmap_meetings WHERE id = %s AND plan_id = %s",
                         (mid, plan['id']))
@@ -771,7 +671,6 @@ def conf_add():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             cur.execute("""
                 INSERT INTO roadmap_conferences
@@ -799,7 +698,6 @@ def conf_status(cid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             cur.execute("UPDATE roadmap_conferences SET status = %s "
                         "WHERE id = %s AND plan_id = %s", (status, cid, plan['id']))
@@ -815,7 +713,6 @@ def conf_delete(cid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             plan = _plan_or_404(cur)
             cur.execute("DELETE FROM roadmap_conferences WHERE id = %s AND plan_id = %s",
                         (cid, plan['id']))

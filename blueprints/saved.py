@@ -10,9 +10,8 @@ qismlarni qo'shadi, shunda dashboard va bu sahifa har doim sinxron bo'ladi:
   - /api/saved/ids — sahifa yuklanishida barcha saqlangan ID + umumiy son
   - /api/saved/toggle — kartochka tugmalari uchun (dashboard bilan bir jadval)
 
-Sxema lazy va idempotent (data.py:_ensure_dashboard_schema aksi + notes ustuni),
-shu sabab migratsiya (migrations/add_bookmark_notes.sql) qo'lda ishlamasa ham
-server o'zini-o'zi migratsiya qiladi.
+Sxema — migrations/ (000_runtime_schema_baseline.sql, add_bookmark_notes.sql),
+scripts/migrate.py orqali qo'llanadi.
 """
 from flask import Blueprint, jsonify, request, render_template, abort
 from flask_login import login_required, current_user
@@ -24,28 +23,6 @@ saved_bp = Blueprint('saved', __name__)
 
 PER_PAGE = 20
 NOTES_MAX = 500
-
-_schema_ready = False
-
-
-def _ensure_schema(cur):
-    """user_bookmarks + notes ustuni (idempotent). data.py ham shu jadvalni
-    yaratadi — ikkalasi ham IF NOT EXISTS, ziddiyatsiz."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS user_bookmarks (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            dissertation_id INTEGER NOT NULL REFERENCES dissertations(id) ON DELETE CASCADE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, dissertation_id)
-        )""")
-    cur.execute("ALTER TABLE user_bookmarks ADD COLUMN IF NOT EXISTS notes TEXT")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_user_bookmarks_user "
-                "ON user_bookmarks(user_id, created_at DESC)")
-    _schema_ready = True
 
 
 def _total_saved(cur, uid):
@@ -68,7 +45,6 @@ def saved_toggle():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("DELETE FROM user_bookmarks "
                         "WHERE user_id = %s AND dissertation_id = %s",
                         (current_user.id, did))
@@ -94,7 +70,6 @@ def saved_ids():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("SELECT dissertation_id FROM user_bookmarks WHERE user_id = %s",
                         (current_user.id,))
             ids = [r[0] for r in cur.fetchall()]
@@ -114,7 +89,6 @@ def saved_notes(dissertation_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("UPDATE user_bookmarks SET notes = %s "
                         "WHERE user_id = %s AND dissertation_id = %s",
                         (notes or None, current_user.id, dissertation_id))
@@ -141,7 +115,6 @@ def saved_page():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             total = _total_saved(cur, current_user.id)
             cur.execute("""
                 SELECT d.id, d.sana, d.daraja, d.olim, d.mavzu, d.ixtisoslik,

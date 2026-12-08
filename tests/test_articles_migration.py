@@ -95,44 +95,5 @@ class MigrationSafetyTests(unittest.TestCase):
         self.assertNotIn('REFERENCES users', self.code)
 
 
-class SchemaParityTests(unittest.TestCase):
-    """_ensure_schema migratsiyadan ajralib ketmasligi kerak."""
-
-    @classmethod
-    def setUpClass(cls):
-        with open(MIGRATION, encoding='utf-8') as fh:
-            cls.migration = _strip_comments(fh.read())
-        with open(BLUEPRINT, encoding='utf-8') as fh:
-            cls.blueprint = fh.read()
-
-    def test_blueprint_creates_the_same_tables(self):
-        for table in TABLES:
-            self.assertIn('CREATE TABLE IF NOT EXISTS %s' % table, self.blueprint, table)
-
-    def test_blueprint_creates_the_same_named_indexes(self):
-        names = set(re.findall(r'CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)',
-                               self.migration))
-        self.assertTrue(names)
-        for name in names:
-            self.assertIn(name, self.blueprint, name)
-
-    def test_both_declare_the_same_columns_for_the_article_table(self):
-        def columns(text, table):
-            block = re.search(r'CREATE TABLE IF NOT EXISTS %s \((.*?)\n\s*\)' % table,
-                              text, re.S)
-            self.assertIsNotNone(block, table)
-            found = []
-            for line in block.group(1).splitlines():
-                match = re.match(r'\s*(\w+)\s+[A-Z]', line)
-                if match and match.group(1).upper() not in ('UNIQUE', 'PRIMARY',
-                                                            'FOREIGN', 'CONSTRAINT'):
-                    found.append(match.group(1))
-            return set(found)
-
-        for table in TABLES:
-            self.assertEqual(columns(self.migration, table),
-                             columns(self.blueprint, table), table)
-
-
 if __name__ == '__main__':
     unittest.main()

@@ -564,7 +564,7 @@ class MigrationTests(unittest.TestCase):
 # ── the three dispatchers (dry_run + multi-code matching) ───────────────────
 import app  # noqa: E402,F401  — blueprints import `from app import csrf`
 import data  # noqa: E402
-from blueprints import notifications, olimlar_catalog, reminders, subscriptions  # noqa: E402
+from blueprints import olimlar_catalog, reminders, subscriptions  # noqa: E402
 
 REC = {"id": 101, "olim": "Тастанов Нуржан", "mavzu": "Мавзу",
        "ixtisoslik": "05.01.01, 13.00.04", "ilmiy_rahbar": "Керимов Фикрат Азизович",
@@ -573,12 +573,6 @@ REC = {"id": 101, "olim": "Тастанов Нуржан", "mavzu": "Мавзу"
 
 class DispatcherTests(unittest.TestCase):
     def setUp(self):
-        for target in (mock.patch.object(reminders, "_ensure_schema", lambda cur: None),
-                       mock.patch.object(notifications, "_ensure_schema", lambda cur: None),
-                       mock.patch.object(subscriptions, "_ensure_schema", lambda cur: None),
-                       mock.patch.object(olimlar_catalog, "_ensure_schema", lambda cur: None)):
-            target.start()
-            self.addCleanup(target.stop)
         self.tg = mock.patch.object(reminders, "_send_telegram", return_value=True).start()
         self.addCleanup(mock.patch.stopall)
 

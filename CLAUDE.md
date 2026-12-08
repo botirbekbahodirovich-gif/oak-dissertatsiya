@@ -80,6 +80,10 @@ Rules / Conventions
   Human-facing rationale: `docs/olimlar-design-system.md`. Token source of
   truth: `static/css/olimlar-design-system.css` — light-only, `.ol-*`
   components, no raw HEX.
+- CRITICAL: the schema lives only in `migrations/*.sql` (applied by hand with
+  `scripts/migrate.py`). Never put CREATE/ALTER/DROP in Python — no lazy
+  `_ensure_schema()` helpers. Add the next numbered migration instead; see
+  `docs/migrations.md`. `tests/test_schema_single_source.py` enforces this.
 - UI text stays in Uzbek.
 - All secrets must be stored in `.env` and never committed.
 - Never commit virtual environments (venv/, .venv/, wsl_venv/), get-pip.py,

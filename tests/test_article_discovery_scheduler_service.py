@@ -10,7 +10,6 @@ natijasi).
 """
 import unittest
 from datetime import date
-from unittest import mock
 
 from services.article_discovery import saved_queries
 from services.article_discovery.config import ArticleDiscoveryConfig
@@ -21,7 +20,6 @@ from services.article_metadata.models import (CROSSREF, LOOKUP_NOT_FOUND,
                                               MetadataLookupResult, NOT_CONFIGURED, OK,
                                               OPENALEX, NormalizedArticleMetadata,
                                               TIMEOUT, UNAVAILABLE)
-from services.article_import import persistence as import_persistence
 from tests.fake_discovery_scheduler_pg import DiscoverySchedulerCursor, new_store
 from services.article_discovery.models import ArticleDiscoveryQuery
 
@@ -60,15 +58,6 @@ class RunSavedQueryTests(unittest.TestCase):
     def setUp(self):
         self.store = new_store()
         self.cur = DiscoverySchedulerCursor(self.store)
-        self._patch_import_schema_flag()
-
-    def _patch_import_schema_flag(self):
-        # `services.article_import.persistence.ensure_schema` haqiqiy DB
-        # DDL yubormasin — bridge/process_import_batch chaqiruvlari fake
-        # kursur ustida ishlaydi, ensure_schema esa faqat flag tekshiradi.
-        patcher = mock.patch.object(import_persistence, '_schema_ready', True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def _saved_query_row(self, query=SINGLE_QUERY, created_by=1):
         query_id = saved_queries.create(self.cur, created_by, 'Test Q', query)

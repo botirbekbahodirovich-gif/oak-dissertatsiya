@@ -13,8 +13,8 @@ Endpoints (all JSON, auth required, CSRF-exempt like the other /api JSON APIs):
 Show logic lives server-side: the modal is offered only while both
 acquisition_survey_shown_at and acquisition_survey_answered_at are NULL, and
 never to admins (role filter, per spec). The columns are created by
-migrations/add_acquisition_survey.sql and also lazily here (_ensure_schema), so a
-fresh database is self-sufficient. Shared helpers are lazy-imported inside views
+migrations/add_acquisition_survey.sql (applied with scripts/migrate.py).
+Shared helpers are lazy-imported inside views
 (auth.py / notifications.py pattern) to avoid circular imports.
 """
 from flask import Blueprint, jsonify, request
@@ -32,22 +32,6 @@ ALLOWED_SOURCES = (
 )
 OTHER_MAX_LEN = 200
 
-_schema_ready = False
-
-
-def _ensure_schema(cur):
-    """Idempotently add the survey columns + index. Cheap after first run."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_source VARCHAR(32)")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_source_other TEXT")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_survey_shown_at TIMESTAMP")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_survey_answered_at TIMESTAMP")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_users_acquisition_source "
-                "ON users(acquisition_source)")
-    _schema_ready = True
-
 
 @acquisition_survey_bp.route('/api/acquisition-survey/should-show')
 @login_required
@@ -62,7 +46,6 @@ def should_show():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute(
                     "SELECT acquisition_survey_shown_at, acquisition_survey_answered_at "
                     "FROM users WHERE id = %s", (int(current_user.id),))
@@ -99,7 +82,6 @@ def submit():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 # Only the first answer wins (idempotent). The UPDATE ... WHERE
                 # answered_at IS NULL touches zero rows if already answered.
                 cur.execute("""
@@ -130,7 +112,6 @@ def skip():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute(
                     "UPDATE users SET acquisition_survey_shown_at = NOW() "
                     "WHERE id = %s AND acquisition_survey_shown_at IS NULL",
