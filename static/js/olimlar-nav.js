@@ -11,26 +11,31 @@
     document.querySelectorAll('[data-nav-trigger]')
   );
 
+  var activeTrigger = null;
+  var openedByHover = false;
+  var hoverTimer;
+  var desktopHover = window.matchMedia('(any-hover: hover) and (min-width: 1200px)');
+
   function menuOf(trigger) {
     return document.getElementById(trigger.getAttribute('aria-controls'));
   }
 
-  function closeMenu(trigger) {
-    var menu = menuOf(trigger);
-    trigger.setAttribute('aria-expanded', 'false');
-    if (menu) menu.setAttribute('data-open', 'false');
+  function closeMenu() {
+    window.clearTimeout(hoverTimer);
+    if (!activeTrigger) return;
+    activeTrigger.setAttribute('aria-expanded', 'false');
+    menuOf(activeTrigger).setAttribute('data-open', 'false');
+    activeTrigger = null;
+    openedByHover = false;
   }
 
-  function closeAllMenus(except) {
-    triggers.forEach(function (t) { if (t !== except) closeMenu(t); });
-  }
-
-  function openMenu(trigger) {
-    // Bir vaqtda faqat bitta dropdown ochiq bo'ladi.
-    closeAllMenus(trigger);
+  function openMenu(trigger, byHover) {
     var menu = menuOf(trigger);
-    trigger.setAttribute('aria-expanded', 'true');
     if (!menu) return;
+    closeMenu();
+    activeTrigger = trigger;
+    openedByHover = !!byHover;
+    trigger.setAttribute('aria-expanded', 'true');
     menu.setAttribute('data-open', 'true');
     // Ekrandan chiqib ketmasin.
     menu.classList.remove('ol-menu--end');
@@ -42,7 +47,7 @@
     trigger.addEventListener('click', function (event) {
       event.preventDefault();
       event.stopPropagation();
-      if (trigger.getAttribute('aria-expanded') === 'true') closeMenu(trigger);
+      if (activeTrigger === trigger && !openedByHover) closeMenu();
       else openMenu(trigger);
     });
 
@@ -55,25 +60,36 @@
       if (first) first.focus();
     });
 
-    // Hover — yordamchi, lekin yagona mexanizm emas.
     var item = trigger.closest('[data-nav-item]');
     if (!item) return;
-    item.addEventListener('mouseenter', function () {
-      if (window.matchMedia('(hover: hover) and (min-width: 1200px)').matches) openMenu(trigger);
+    item.addEventListener('pointerenter', function (event) {
+      if (event.pointerType !== 'mouse' || !desktopHover.matches) return;
+      window.clearTimeout(hoverTimer);
+      if (!activeTrigger) {
+        openMenu(trigger, true);
+      } else if (openedByHover && activeTrigger !== trigger) {
+        // Allow a diagonal path across a neighbouring trigger to the open menu.
+        hoverTimer = window.setTimeout(function () { openMenu(trigger, true); }, 180);
+      }
     });
-    item.addEventListener('mouseleave', function () {
-      if (window.matchMedia('(hover: hover) and (min-width: 1200px)').matches) closeMenu(trigger);
+    item.addEventListener('pointerleave', function (event) {
+      if (event.pointerType !== 'mouse' || !openedByHover) return;
+      window.clearTimeout(hoverTimer);
+      hoverTimer = window.setTimeout(closeMenu, 350);
+    });
+    item.addEventListener('focusin', function (event) {
+      if (activeTrigger === trigger && menuOf(trigger).contains(event.target)) {
+        window.clearTimeout(hoverTimer);
+        openedByHover = false;
+      }
+    });
+    item.addEventListener('focusout', function (event) {
+      if (activeTrigger === trigger && !item.contains(event.relatedTarget)) closeMenu();
     });
   });
 
   document.addEventListener('click', function (event) {
-    var openTrigger = triggers.filter(function (t) {
-      return t.getAttribute('aria-expanded') === 'true';
-    });
-    openTrigger.forEach(function (t) {
-      var item = t.closest('[data-nav-item]');
-      if (item && !item.contains(event.target)) closeMenu(t);
-    });
+    if (activeTrigger && !activeTrigger.closest('[data-nav-item]').contains(event.target)) closeMenu();
   });
 
   // ── Mobil drawer ───────────────────────────────────────────────────────────
@@ -148,7 +164,7 @@
     }
     if (!searchPanel) return;
     closeDrawer();
-    closeAllMenus(null);
+    closeMenu();
     searchLastFocused = document.activeElement;
     searchPanel.setAttribute('data-open', 'true');
     document.body.classList.add('ol-scroll-locked');
@@ -180,7 +196,10 @@
   // ── Umumiy klaviatura ──────────────────────────────────────────────────────
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') {
-      closeAllMenus(null);
+      var returnFocus = activeTrigger && menuOf(activeTrigger).contains(document.activeElement);
+      var trigger = activeTrigger;
+      closeMenu();
+      if (returnFocus) trigger.focus();
       if (searchIsOpen()) closeSearch();
       else if (drawerIsOpen()) closeDrawer();
       return;
