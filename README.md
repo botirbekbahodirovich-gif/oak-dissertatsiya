@@ -11,21 +11,16 @@ python scripts/create_tables.py
 python app.py
 ```
 
-## Daily Scraper (GitHub Actions)
+## Scheduled jobs
 
-The workflow `.github/workflows/daily_scraper.yml` runs every day at **06:00 UTC (11:00 Tashkent time)** and scrapes new dissertations from oak.uz into the database.
+The database lives on the VM and is not reachable from the internet, so every
+job that reads or writes it runs **on the VM via cron**, next to the database:
 
-### Add DATABASE_URL secret to GitHub
+- OAK scraper (`scraper.py`), grant scraper, photo-URL and article-metadata
+  syncs — see `deploy/*.cron`;
+- weekly international-conference sync (`deploy/conferences_sync.sh`), installed
+  with `sudo bash deploy/install_conferences_cron.sh`.
 
-1. Go to your GitHub repository
-2. **Settings → Secrets and variables → Actions → New repository secret**
-3. Name: `DATABASE_URL`
-4. Value: your Neon PostgreSQL connection string  
-   (e.g. `postgresql://user:pass@ep-xxx.neon.tech/neondb?sslmode=require`)
-5. Click **Add secret**
-
-The scraper will then have database access during each scheduled run.
-
-### Manual run
-
-Go to **Actions → Daily OAK Scraper → Run workflow** to trigger it manually.
+GitHub Actions (`.github/workflows/`) only call the site's HTTP API with
+`REMINDERS_API_KEY`; no workflow connects to the database, and the repository
+needs no `DATABASE_URL` secret.
