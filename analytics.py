@@ -45,16 +45,34 @@ def stats_json():
         with conn.cursor() as cur:
             cur.execute(sql)
             row = cur.fetchone()
-            return jsonify({
+            payload = {
                 "total": row[0] or 0,
                 "phd": row[1] or 0,
                 "dsc": row[2] or 0,
                 "muassasalar": row[3] or 0,
                 "olim": row[4] or 0,
                 "rahbarlar": row[5] or 0
-            })
+            }
+        payload["dsc_eski_tizim"] = _old_system_count(conn)
+        return jsonify(payload)
     finally:
         conn.close()
+
+
+def _old_system_count(conn):
+    """2017 gacha bo'lgan bir bosqichli doktorlik (dissertations.eski_tizim,
+    migration 030) — "dsc" ichida sanaladi, bu yerda alohida. Ustun hali
+    qo'shilmagan bazada 0 (alohida tranzaksiya: asosiy javob buzilmaydi)."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM dissertations WHERE eski_tizim")
+            return cur.fetchone()[0] or 0
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return 0
 
 
 @analytics_bp.route('/analytics-data')

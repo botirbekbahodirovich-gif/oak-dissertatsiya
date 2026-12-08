@@ -47,6 +47,10 @@
       specialty_code: document.getElementById('nd-specialty').value
     }).then(function (d) {
       if (d.success) { window.location.href = '/workspace/' + d.id + '/first'; }
+      else if (d.paywall && typeof d.paywall === 'object' && window.showPaywall) {
+        // Bepul tarif limiti: brauzer alert() o'rniga yagona paywall modali.
+        window.showPaywall(d.paywall);
+      }
       else alert(d.error || 'Xatolik');
     });
   };

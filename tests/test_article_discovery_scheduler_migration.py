@@ -49,7 +49,10 @@ class MigrationNumberingTests(unittest.TestCase):
             if re.match(r'\d+_', name)))
         # 022 is reserved for 022_muassasa_recovered.sql (feat/institution-backfill-v2,
         # not on main yet); it may be absent until that branch lands.
-        expected = [n for n in range(1, max(numbers) + 1) if n in numbers or n != 22]
+        # 024 (photo cleanup), 025-026 (articles UZ ingest) and 027 (institution
+        # logos) live on branches that are not on prod yet; 028 does not reuse them.
+        expected = [n for n in range(1, max(numbers) + 1)
+                    if n in numbers or n not in (22, 24, 25, 26, 27)]
         self.assertEqual(numbers, expected)
 
 

@@ -166,7 +166,7 @@ def _norm_degree(v: str) -> str:
 FIELDS: Tuple[Tuple[str, str, callable, str], ...] = (
     ("mavzu", "mavzu", _norm_title, "Mavzu"),
     ("olim", "olim", _norm_person, "Olim"),
-    ("sana", "sana", _norm_date, "Himoya sanasi"),
+    ("sana", "sana", _norm_date, "E'lon sanasi"),
     ("ixtisoslik", "ixtisoslik", _norm_specialties, "Ixtisoslik"),
     ("ilmiy_rahbar", "ilmiy_rahbar", _norm_person, "Ilmiy rahbar"),
     ("muassasa", "muassasa", _norm_org, "Muassasa"),

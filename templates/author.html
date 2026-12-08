@@ -30,7 +30,7 @@
               <td><a href="/olim/{{ row.Olim | urlencode }}">{{ row.Olim }}</a></td>
               <td class="mavzu-cell">{{ row.Mavzu }}</td>
               <td><a href="/specialization/{{ row.Ixtisoslik | urlencode }}">{{ row.Ixtisoslik }}</a></td>
-              <td><a href="/university/{{ row.Muassasa | urlencode }}">{{ row.Muassasa }}</a></td>
+              <td>{{ row.Muassasa|uni_link }}</td>
               <td>
                 <a href="/olim/{{ row.Ilmiy_rahbar | urlencode }}">{{ row.Ilmiy_rahbar }}</a>
                 <span class="sup-badge-cell"></span>

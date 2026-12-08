@@ -1,0 +1,7 @@
+{# Paywall modali uchun yagona ulanish nuqtasi.
+   `premium_ui` — blueprints/payments.py context processor'i (narxlar PRODUCTS dan,
+   to'lov holati, Telegram havolasi). paywall.js narxni faqat shu obyektdan o'qiydi.
+   Ishlatish: {% include "partials/paywall_assets.html" %} — {% block scripts %} ichida,
+   sahifaning o'z skriptidan oldin. #}
+<script>window.OAK_PREMIUM = {{ premium_ui|tojson }};</script>
+<script src="/static/js/paywall.js?v={{ STATIC_VERSION }}"></script>
