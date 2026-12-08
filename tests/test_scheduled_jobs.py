@@ -56,6 +56,13 @@ class ConferenceSyncScriptTests(unittest.TestCase):
         targets = set(re.findall(r'/etc/cron\.d/[\w-]+', self.install))
         self.assertEqual(targets, {'/etc/cron.d/conferences-sync'})
 
+    def test_job_runs_as_the_owner_of_env_not_the_sudo_caller(self):
+        # .env is mode 600 and owned by the app's service user; the admin who
+        # runs sudo usually cannot read it.
+        self.assertIn('DEPLOY_USER="${RUN_AS:-$(stat -c %U "$APP_DIR/.env")}"', self.install)
+        self.assertNotIn('SUDO_USER', self.install)
+        self.assertIn("test -r '$APP_DIR/.env'", self.install)
+
     def test_no_secret_is_written_into_the_cron_file(self):
         self.assertNotIn('DATABASE_URL', self.install)
         self.assertNotIn('REMINDERS_API_KEY', self.install)
