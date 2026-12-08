@@ -7,7 +7,7 @@
 
   function byId(id){ return document.getElementById(id); }
   function escapeHtml(value){ var d=document.createElement('div'); d.textContent=value==null?'':String(value); return d.innerHTML; }
-  function formatNumber(value){ return Number(value||0).toLocaleString('uz-UZ'); }
+  function formatNumber(value){ return window.olimlarFormatNumber(value || 0); }
   function splitParam(value){ return (value||'').split(',').map(function(v){return v.trim();}).filter(Boolean); }
 
   function readURL(){

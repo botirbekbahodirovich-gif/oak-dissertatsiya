@@ -25,6 +25,9 @@ try:
 except ImportError:
     sys.exit("pip install requests beautifulsoup4")
 
+from scraper import extract_supervisor, split_sections
+from utils.oak_person_fields import person_field_value
+
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if not DATABASE_URL:
     sys.exit("DATABASE_URL not set")
@@ -199,10 +202,6 @@ def parse_announcement(text, title=""):
             r"Диссертация мавзуси рўйхатга олинган рақам",
             r"мавзуси рўйҳатга олинган рақам",
         ],
-        "ilmiy_rahbar": [
-            r"Илмий раҳбар(?:лар)?(?:нинг[^:]*)?",
-            r"Илмий маслаҳатчи",
-        ],
         "bajarilgan_muassasa": [
             r"Диссертация бажарилган муассаса(?:лар)? номи",
             r"Диссертасия бажарилган муассаса(?:лар)? номи",
@@ -220,6 +219,7 @@ def parse_announcement(text, title=""):
     }
 
     result = {k: extract_field(text, v) for k, v in fields.items()}
+    result["ilmiy_rahbar"] = extract_supervisor(text, split_sections(text))
 
     codes = re.findall(r"\b(\d{2}\.\d{2}\.\d{2})\b", text)
     result["ixtisoslik_shifrlari"] = ", ".join(sorted(set(codes)))
@@ -227,7 +227,7 @@ def parse_announcement(text, title=""):
     result["ik_raqami"]            = extract_ik_code(text)
     # Faqat sarlavha + ro'yxat raqami (scraper.py bilan bir xil qoida).
     result["daraja"]               = resolve_degree(title, result["ro_yxat_raqami"])[0]
-    result["olim"]                 = extract_olim_name(title)
+    result["olim"]                 = extract_olim_name(person_field_value(title))
 
     opp1, opp2 = split_opponents(result["opponentlar"])
     result["opponent_1"] = opp1

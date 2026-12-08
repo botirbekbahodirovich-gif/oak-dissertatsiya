@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from data import get_connection, query_dissertations, split_ixtisoslik
 from extensions import cache
+from utils.dissertation_stats import DEGREE_SQL
 
 analytics_bp = Blueprint('analytics', __name__)
 
@@ -27,17 +28,17 @@ def _parse_month(date_text):
 
 
 @analytics_bp.route('/stats-json')
-@cache.cached(timeout=300, key_prefix='stats_json')
+@cache.cached(timeout=300, key_prefix='stats_json_v2')
 def stats_json():
-    sql = '''
+    sql = f'''
         SELECT
             COUNT(*) AS total,
-            COUNT(*) FILTER (WHERE UPPER(TRIM(daraja)) = 'PHD') AS phd,
-            COUNT(*) FILTER (WHERE UPPER(TRIM(daraja)) = 'DSC') AS dsc,
+            COUNT(*) FILTER (WHERE ({DEGREE_SQL}) = 'PhD') AS phd,
+            COUNT(*) FILTER (WHERE ({DEGREE_SQL}) = 'DSc') AS dsc,
             COUNT(DISTINCT NULLIF(TRIM(muassasa), '')) AS muassasalar,
             COUNT(DISTINCT NULLIF(TRIM(olim), '')) AS olim,
             COUNT(DISTINCT NULLIF(TRIM(ilmiy_rahbar), '')) AS rahbarlar
-        FROM dissertations
+        FROM dissertations d WHERE merged_into_id IS NULL
     '''
     conn = get_connection()
     try:
@@ -155,7 +156,7 @@ def faol():
             cur.execute("""
                 SELECT muassasa, COUNT(*) AS cnt
                 FROM dissertations
-                WHERE muassasa IS NOT NULL AND TRIM(muassasa) <> ''
+                WHERE merged_into_id IS NULL AND muassasa IS NOT NULL AND TRIM(muassasa) <> ''
                 GROUP BY muassasa ORDER BY cnt DESC LIMIT 3
             """)
             unis = [{"name": r[0], "count": r[1]} for r in cur.fetchall()]
@@ -163,7 +164,7 @@ def faol():
             cur.execute("""
                 SELECT ilmiy_rahbar, COUNT(*) AS cnt
                 FROM dissertations
-                WHERE ilmiy_rahbar IS NOT NULL AND TRIM(ilmiy_rahbar) <> ''
+                WHERE merged_into_id IS NULL AND ilmiy_rahbar IS NOT NULL AND TRIM(ilmiy_rahbar) <> ''
                 GROUP BY ilmiy_rahbar ORDER BY cnt DESC LIMIT 3
             """)
             supervisors = [{"name": r[0], "count": r[1]} for r in cur.fetchall()]
@@ -171,7 +172,7 @@ def faol():
             cur.execute("""
                 SELECT ixtisoslik, COALESCE(MAX(ixtisoslik_nomi), '') AS nomi, COUNT(*) AS cnt
                 FROM dissertations
-                WHERE ixtisoslik IS NOT NULL AND TRIM(ixtisoslik) <> ''
+                WHERE merged_into_id IS NULL AND ixtisoslik IS NOT NULL AND TRIM(ixtisoslik) <> ''
                 GROUP BY ixtisoslik ORDER BY cnt DESC LIMIT 3
             """)
             ixtisosliklar = [{"code": r[0], "nomi": r[1], "count": r[2]} for r in cur.fetchall()]

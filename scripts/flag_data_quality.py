@@ -2,7 +2,7 @@
 (dissertations.data_quality ustuni — app.py migratsiyasida qo'shilgan).
 
 Qoidalar:
-  missing_author — olim ustuni bo'sh/NULL (muallif umuman yo'q)
+  missing_author — olim ustuni bo'sh/NULL yoki faqat F.I.Sh. sarlavhasidan iborat
   incomplete     — ilmiy_rahbar bo'sh/NULL yoki to'ldirilmagan shablon matni
                    ("Ф.И.Ш" / "F.I.Sh" / "...нинг Ф.И.Ш" kabi OAK manbasida
                    qolib ketgan placeholder)
@@ -29,16 +29,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from dotenv import load_dotenv
 
 from data import get_connection
+from utils.oak_person_fields import is_person_field_label
 
 load_dotenv()
 
-# OAK manbasida uchraydigan, to'ldirilmagan shablon matnlari (ilmiy_rahbar).
-_PLACEHOLDER_PATTERNS = ['%Ф.И.Ш%', '%F.I.Sh%', '%ининг Ф%', '%ининг F%']
-
-_MISSING_AUTHOR_WHERE = "(olim IS NULL OR TRIM(olim) = '')"
+_MISSING_AUTHOR_WHERE = "(olim IS NULL OR TRIM(olim) = '' OR olim = ANY(%s))"
 _INCOMPLETE_RAHBAR_WHERE = (
-    "(ilmiy_rahbar IS NULL OR TRIM(ilmiy_rahbar) = '' OR " +
-    " OR ".join(["ilmiy_rahbar LIKE %s"] * len(_PLACEHOLDER_PATTERNS)) + ")"
+    "(ilmiy_rahbar IS NULL OR TRIM(ilmiy_rahbar) = '' OR ilmiy_rahbar = ANY(%s))"
 )
 
 
@@ -63,11 +60,13 @@ def main():
     try:
         with conn.cursor() as cur:
             _print_stats(cur, "Joriy holat")
+            cur.execute("SELECT olim FROM dissertations UNION SELECT ilmiy_rahbar FROM dissertations")
+            labels = [name for (name,) in cur.fetchall() if is_person_field_label(name)]
 
             # 1) missing_author — muallif yo'q
             cur.execute(f"SELECT id, sana, mavzu FROM dissertations "
                         f"WHERE {_MISSING_AUTHOR_WHERE} "
-                        f"AND COALESCE(data_quality, 'complete') <> 'missing_author'")
+                        f"AND COALESCE(data_quality, 'complete') <> 'missing_author'", (labels,))
             missing = cur.fetchall()
             print(f"\n=== missing_author: {len(missing)} ta yangi yozuv topildi ===")
             for row_id, sana, mavzu in missing[:args.examples]:
@@ -77,7 +76,7 @@ def main():
             if args.apply and missing:
                 cur.execute(f"UPDATE dissertations SET data_quality = 'missing_author' "
                             f"WHERE {_MISSING_AUTHOR_WHERE} "
-                            f"AND COALESCE(data_quality, 'complete') <> 'missing_author'")
+                            f"AND COALESCE(data_quality, 'complete') <> 'missing_author'", (labels,))
                 conn.commit()
                 print(f"  -> yozildi ({len(missing)} ta qator yangilandi).")
 
@@ -87,7 +86,7 @@ def main():
                         f"WHERE COALESCE(data_quality, 'complete') = 'complete' "
                         f"AND NOT {_MISSING_AUTHOR_WHERE} "
                         f"AND {_INCOMPLETE_RAHBAR_WHERE}",
-                        _PLACEHOLDER_PATTERNS)
+                        (labels, labels))
             incomplete = cur.fetchall()
             print(f"\n=== incomplete (rahbar yozuvi): {len(incomplete)} ta yangi yozuv topildi ===")
             for row_id, sana, olim, rahbar in incomplete[:args.examples]:
@@ -99,7 +98,7 @@ def main():
                             f"WHERE COALESCE(data_quality, 'complete') = 'complete' "
                             f"AND NOT {_MISSING_AUTHOR_WHERE} "
                             f"AND {_INCOMPLETE_RAHBAR_WHERE}",
-                            _PLACEHOLDER_PATTERNS)
+                            (labels, labels))
                 conn.commit()
                 print(f"  -> yozildi ({len(incomplete)} ta qator yangilandi).")
 
@@ -110,7 +109,7 @@ def main():
                         f"WHERE COALESCE(data_quality, 'complete') = 'complete' "
                         f"AND olim IS NOT NULL AND LENGTH(TRIM(olim)) < 5 "
                         f"AND NOT {_MISSING_AUTHOR_WHERE} "
-                        f"ORDER BY id")
+                        f"ORDER BY id", (labels,))
             short = cur.fetchall()
             print(f"\n=== Qisqa/shubhali ism (< 5 belgi) — FAQAT KO'RIB CHIQISH UCHUN, "
                   f"avtomatik belgilanmaydi: {len(short)} ta ===")

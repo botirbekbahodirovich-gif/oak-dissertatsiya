@@ -38,6 +38,7 @@ from datetime import date, datetime
 
 from flask import (Blueprint, jsonify, request, render_template, redirect,
                    abort, make_response, Response, g, url_for, flash)
+from utils.dissertation_stats import DEGREE_SQL, YEAR_SQL as _YEAR_EXPR
 from flask_login import login_required, current_user
 
 from app import csrf
@@ -56,11 +57,8 @@ PLAN_LABELS = {'pilot': 'Pilot', 'standard': 'Standard', 'premium': 'Premium'}
 ROLE_LABELS = {'owner': 'Egasi', 'staff': 'Xodim', 'viewer': "Ko'ruvchi"}
 DEFAULT_MAX_STAFF = 5
 
-# data.py bilan bir xil yil ajratish ifodasi (sana — erkin matn)
-_YEAR_EXPR = r"(regexp_match(TRIM(d.sana), '(19|20)\d{2}'))[1]"
-
-_PHD_LIKE = "UPPER(TRIM(d.daraja)) LIKE '%%PHD%%'"
-_DSC_LIKE = "UPPER(TRIM(d.daraja)) LIKE '%%DSC%%'"
+_PHD_LIKE = f"({DEGREE_SQL}) = 'PhD'"
+_DSC_LIKE = f"({DEGREE_SQL}) = 'DSc'"
 
 
 def _conn():
@@ -375,7 +373,7 @@ def _build_univ_stats(canonical):
                 _ensure_schema(cur)
                 variants = _variants(cur, canonical)
                 this_year = date.today().year
-                W = "TRIM(d.muassasa) = ANY(%s)"
+                W = "d.merged_into_id IS NULL AND TRIM(d.muassasa) = ANY(%s)"
 
                 cur.execute(f"SELECT COUNT(*) FROM dissertations d WHERE {W}",
                             (variants,))
@@ -2188,7 +2186,7 @@ def _report_data(canonical, y0, y1, m0, m1, sections):
         with conn.cursor() as cur:
             _ensure_schema(cur)
             variants = _variants(cur, canonical)
-            W = "TRIM(d.muassasa) = ANY(%s)"
+            W = "d.merged_into_id IS NULL AND TRIM(d.muassasa) = ANY(%s)"
             yr = (f"d.sana ~ '(19|20)\\d{{2}}' "
                   f"AND ({_YEAR_EXPR})::int BETWEEN %s AND %s")
             mon = ""

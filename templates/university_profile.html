@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ uni.latin_name or uni.name }} — Olimlar.uz{% endblock %}
-{% block meta_description %}{{ uni.latin_name or uni.name }} — {{ stats.total }} ta dissertatsiya, {{ stats.olimlar }} ta olim. {{ uni.city }}, {{ uni.region }}. Olimlar.uz{% endblock %}
+{% block meta_description %}{{ uni.latin_name or uni.name }} — {{ stats.total|group_count }} ta dissertatsiya, {{ stats.olimlar|group_count }} ta olim. {{ uni.city }}, {{ uni.region }}. Olimlar.uz{% endblock %}
 {% block og_title %}{{ uni.latin_name or uni.name }} — Olimlar.uz{% endblock %}
 {% block seo_extra %}
 {% from 'partials/seo_meta.html' import seo_meta %}
@@ -130,10 +130,10 @@
         {% if h_index and h_index.rank %}<a class="up-badge hidx" href="/reyting/tashkilotlar" title="H-index milliy reyting — uz.h-index.com">Milliy H-index: {{ h_index.rank }}-o'rin{% if h_index.category %} · {{ h_index.category }}{% endif %}</a>{% endif %}
       </div>
       <div class="up-stats-row">
-        <div class="up-stat"><b>{{ stats.total }}</b><span>dissertatsiya</span></div>
-        <div class="up-stat"><b>{{ stats.olimlar }}</b><span>olim</span></div>
-        <div class="up-stat"><b>{{ stats.ixtisosliklar }}</b><span>ixtisoslik</span></div>
-        <div class="up-stat"><b>{{ stats.rahbarlar }}</b><span>ilmiy rahbar</span></div>
+        <div class="up-stat"><b>{{ stats.total|group_count }}</b><span>dissertatsiya</span></div>
+        <div class="up-stat"><b>{{ stats.olimlar|group_count }}</b><span>olim</span></div>
+        <div class="up-stat"><b>{{ stats.ixtisosliklar|group_count }}</b><span>ixtisoslik</span></div>
+        <div class="up-stat"><b>{{ stats.rahbarlar|group_count }}</b><span>ilmiy rahbar</span></div>
         {% if stats.years %}<div class="up-stat"><b>{{ stats.years }}</b><span>faoliyat yillari</span></div>{% endif %}
         {% set uni_socials = [
           (('https://t.me/' ~ uni.telegram|replace('@','')) if uni.telegram else None, 'bi-telegram', 'Telegram'),
@@ -272,7 +272,7 @@
       </div>
       {% else %}<p class="up-empty">Dissertatsiyalar topilmadi.</p>{% endfor %}
       {% if stats.total > recent|length %}
-      <p style="color:var(--color-text-muted);font-size:0.85rem;">Jami {{ stats.total }} tadan so'nggi {{ recent|length }} tasi ko'rsatildi.</p>
+      <p style="color:var(--color-text-muted);font-size:0.85rem;">Jami {{ stats.total|group_count }} tadan so'nggi {{ recent|length }} tasi ko'rsatildi.</p>
       {% endif %}
     </div>
   </div>
@@ -291,7 +291,7 @@
             <div class="meta">
               {% if 'PHD' in (o.daraja or '')|upper %}<span class="deg-badge deg-phd">PhD</span>
               {% elif 'DSC' in (o.daraja or '')|upper %}<span class="deg-badge deg-dsc">DSc</span>{% endif %}
-              {{ o.count }} ta dissertatsiya
+              {{ o.count|group_count }} ta dissertatsiya
             </div>
           </div>
         </a>
@@ -308,7 +308,7 @@
           <div class="av"><img src="{{ o.photo_url or (o.name | avatar_url) }}" alt="{{ o.display or o.name }}" loading="lazy" onerror="this.onerror=null; this.src='{{ DEFAULT_AVATAR }}';"></div>
           <div style="min-width:0;">
             <div class="nm">{{ o.display or o.name }}</div>
-            <div class="meta">{{ o.count }} ta shogird</div>
+            <div class="meta">{{ o.count|group_count }} ta shogird</div>
           </div>
         </a>
         {% endfor %}
@@ -323,12 +323,12 @@
   <!-- TAB 3 — Ixtisosliklar -->
   <div class="up-pane" id="pane-ixtisos" role="tabpanel" aria-labelledby="uptab-ixtisos" tabindex="0">
     <div class="up-section">
-      <h2>Ixtisosliklar ({{ stats.ixtisosliklar }})</h2>
+      <h2>Ixtisosliklar ({{ stats.ixtisosliklar|group_count }})</h2>
       {% if top_ixtisos %}
       {% set ixmax = top_ixtisos[0].count or 1 %}
       {% for ix in top_ixtisos %}
       <div class="up-ix-bar">
-        <div class="lbl"><span>{{ ix.name }}</span><span>{{ ix.count }}</span></div>
+        <div class="lbl"><span>{{ ix.name }}</span><span>{{ ix.count|group_count }}</span></div>
         <div class="up-ix-track"><div class="up-ix-fill" style="width:{{ (ix.count / ixmax * 100)|round(0,'ceil') }}%;"></div></div>
       </div>
       {% endfor %}

@@ -32,7 +32,7 @@
   <link rel="apple-touch-icon" href="/static/images/apple-touch-icon.png">
 
   {% block meta %}
-  <meta name="description" content="{% block meta_description %}Olimlar.uz — O'zbekistondagi eng katta ilmiy-tadqiqot ma'lumotlar bazasi. 29,000+ dissertatsiya, tadqiqotchi profillari, AI mavzu tahlili.{% endblock %}">
+  <meta name="description" content="{% block meta_description %}Olimlar.uz — O'zbekistondagi eng katta ilmiy-tadqiqot ma'lumotlar bazasi. 29 000+ dissertatsiya, tadqiqotchi profillari, AI mavzu tahlili.{% endblock %}">
   <meta name="keywords" content="{% block meta_keywords %}dissertatsiya, olimlar, PhD, DSc, OAK, ilmiy tadqiqot, O'zbekiston, ilmiy rahbar, avtoreferat, himoya{% endblock %}">
   <meta name="author" content="Olimlar.uz">
   {# Sukut bo'yicha indekslanadi. Kanonik bo'lmagan ko'rish rejimlari (masalan
@@ -99,6 +99,7 @@
   {# Olimlar.uz dizayn tizimi — rang/tipografiya/spacing tokenlari va umumiy
      komponentlar. Bootstrap'dan KEYIN, sahifa stillaridan OLDIN. #}
   <link href="/static/css/olimlar-design-system.css?v={{ STATIC_VERSION }}" rel="stylesheet" />
+  <script src="/static/js/olimlar-numbers.js?v={{ STATIC_VERSION }}"></script>
   {% if request.path != '/' %}{# bosh sahifa grafiksiz — LCP uchun Chart.js keraksiz #}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   {# Yagona light-theme chart sozlamalari + kategoriya palitrasi.
@@ -1033,7 +1034,7 @@
     </h2>
 
     <p style="color:var(--color-text-muted);font-size:0.95rem;line-height:1.6;margin-bottom:28px;">
-      29,000+ dissertatsiya, mavzu tahlili, ilmiy shajara va boshqa imkoniyatlardan foydalanish uchun tizimga kiring.
+      29 000+ dissertatsiya, mavzu tahlili, ilmiy shajara va boshqa imkoniyatlardan foydalanish uchun tizimga kiring.
     </p>
 
     <!-- Telegram login button -->

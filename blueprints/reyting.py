@@ -22,10 +22,11 @@ Heavy aggregation (~27k dissertations) is built once and cached 30 min; the
 filter endpoints slice the cached structure in Python.
 """
 from flask import Blueprint, jsonify, request, render_template
+from data_quality.normalizers import normalize_degree
 
 reyting_bp = Blueprint('reyting', __name__)
 
-_CACHE_KEY = 'reyting_data_v2'
+_CACHE_KEY = 'reyting_data_v4'
 _CACHE_TTL = 1800  # 30 min
 
 # score weights
@@ -38,12 +39,9 @@ _UNKNOWN_ORG = 'Noma’lum'
 
 
 def _classify(daraja):
-    up = (daraja or '').upper()
-    low = (daraja or '').lower()
-    if 'DSC' in up or 'док' in low:
-        return 'dsc'
-    if 'PHD' in up or 'фал' in low or 'фан' in low:
-        return 'phd'
+    degree = normalize_degree(daraja)
+    if degree in ('PhD', 'DSc'):
+        return degree.lower()
     return 'other'
 
 
@@ -65,7 +63,7 @@ def _identity_coverage(cur):
         FROM dissertations d
         LEFT JOIN institutions i ON i.id = d.institution_id
              AND i.is_active = TRUE AND i.merged_into_id IS NULL
-        WHERE d.olim IS NOT NULL AND TRIM(d.olim) <> ''
+        WHERE d.merged_into_id IS NULL AND d.olim IS NOT NULL AND TRIM(d.olim) <> ''
           AND NULLIF(TRIM(d.muassasa), '') IS NOT NULL
     """)
     linked, total = cur.fetchone()
@@ -114,7 +112,7 @@ def _fetch_rating_inputs(cur, mode=None):
                    TRIM(COALESCE(d.ixtisoslik, '')),
                    NULLIF(TRIM(d.muassasa), '') IS NULL
             FROM dissertations d
-            WHERE d.olim IS NOT NULL AND TRIM(d.olim) <> ''
+            WHERE d.merged_into_id IS NULL AND d.olim IS NOT NULL AND TRIM(d.olim) <> ''
               AND (d.institution_id IS NOT NULL
                    OR NULLIF(TRIM(d.muassasa), '') IS NULL)
         """)
@@ -144,14 +142,14 @@ def _fetch_rating_inputs(cur, mode=None):
             SELECT TRIM(olim), TRIM(COALESCE(muassasa, '')),
                    COALESCE(daraja, ''), TRIM(COALESCE(ixtisoslik, ''))
             FROM dissertations
-            WHERE olim IS NOT NULL AND TRIM(olim) <> ''
+            WHERE merged_into_id IS NULL AND olim IS NOT NULL AND TRIM(olim) <> ''
         """)
         rows = [(olim, (muassasa,), daraja, code)
                 for olim, muassasa, daraja, code in cur.fetchall()]
     cur.execute("""
         SELECT LOWER(TRIM(ilmiy_rahbar)), COUNT(*)
         FROM dissertations
-        WHERE ilmiy_rahbar IS NOT NULL AND TRIM(ilmiy_rahbar) <> ''
+        WHERE merged_into_id IS NULL AND ilmiy_rahbar IS NOT NULL AND TRIM(ilmiy_rahbar) <> ''
         GROUP BY 1
     """)
     rahbar = {k: v for k, v in cur.fetchall()}
@@ -160,7 +158,7 @@ def _fetch_rating_inputs(cur, mode=None):
             cur.execute(f"""
                 SELECT LOWER(TRIM({col})), COUNT(*)
                 FROM dissertations
-                WHERE {col} IS NOT NULL AND TRIM({col}) <> ''
+                WHERE merged_into_id IS NULL AND {col} IS NOT NULL AND TRIM({col}) <> ''
                 GROUP BY 1
             """)
             for k, v in cur.fetchall():
@@ -186,6 +184,8 @@ def _aggregate_rating(imap, rows, rahbar, opp):
     scholars = {}  # key = lower(cleaned name)
     for olim, keys, daraja, code in rows:
         name = clean_olim_name(olim)
+        if not name:
+            continue
         key = name.lower()
         s = scholars.get(key)
         if not s:

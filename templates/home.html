@@ -28,10 +28,11 @@
   </div>
   {% if hstats.values()|sum > 0 %}
   <div class="ol-overview" aria-label="Platforma koʻrsatkichlari">
-    {% for key,label,href in [('researchers','Olimlar','/olimlar'),('dissertations','Dissertatsiyalar','/dissertatsiyalar'),('universities','Ilmiy muassasalar','/universities'),('grants','Grantlar','/grants')] %}
+    {% for key,label,href in [('researchers','Turli muallif ismlari','/olimlar'),('dissertations','Dissertatsiya yozuvlari','/dissertatsiyalar'),('universities','Bog‘langan muassasalar','/universities'),('grants','Grantlar','/grants')] %}
     <a href="{{ href }}"><strong>{{ '{:,}'.format(hstats.get(key, 0)).replace(',', ' ') }}</strong><span>{{ label }} <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></a>
     {% endfor %}
   </div>
+  <p class="ol-search-hint">Dissertatsiya yozuvlari OAK e’lonlaridan olinadi. Har bir yozuvning asosiy muassasasi hisobga kiradi.</p>
   {% else %}<p class="ol-search-hint text-center mt-4">Platforma koʻrsatkichlari hozircha mavjud emas.</p>{% endif %}
 </section>
 <section class="ol-home-section" aria-labelledby="recent-title">
