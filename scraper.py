@@ -1,6 +1,6 @@
 # ============================================================
 # OAK.UZ — Kunlik avtomatik scraper
-# Server cron'i (06:00) ishga tushiradi: DB ga to'g'ridan-to'g'ri yozadi va
+# Server cron'i ishga tushiradi: DB ga to'g'ridan-to'g'ri yozadi va
 # yangi qo'shilgan qatorlar bo'yicha bildirishnoma yuboradi (services/oak_notify).
 #   python3 scraper.py [--dry-run]
 #   python3 scraper.py --notify-only --ids 123,124 [--dry-run]

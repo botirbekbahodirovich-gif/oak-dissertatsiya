@@ -14,7 +14,7 @@ from psycopg2.extras import execute_values
 import sqlite3
 import csv
 
-print('Connecting to', DATABASE_URL)
+print('Preparing PostgreSQL tables')
 conn = psycopg2.connect(DATABASE_URL)
 cur = conn.cursor()
 
@@ -63,7 +63,9 @@ if os.path.exists(sqlite_path):
 
 # Import CSV dissertations into DB
 csv_path = os.path.join(BASE_DIR, 'data', 'dissertatsiyalar.csv')
-if os.path.exists(csv_path):
+cur.execute('LOCK TABLE dissertations IN SHARE ROW EXCLUSIVE MODE')
+cur.execute('SELECT EXISTS (SELECT 1 FROM dissertations)')
+if not cur.fetchone()[0] and os.path.exists(csv_path):
     print('Importing CSV dissertations...')
     with open(csv_path, newline='', encoding='utf-8') as fh:
         reader = csv.DictReader(fh)
@@ -72,9 +74,9 @@ if os.path.exists(csv_path):
             vals.append((r.get('Sana',''), r.get('Daraja',''), r.get('Olim',''), r.get('Mavzu',''), r.get('Ixtisoslik',''), r.get('Muassasa',''), r.get('Ilmiy_rahbar',''), r.get('Link','')))
         if vals:
             execute_values(cur, "INSERT INTO dissertations (sana,daraja,olim,mavzu,ixtisoslik,muassasa,ilmiy_rahbar,link) VALUES %s", vals)
-            conn.commit()
             print(f'Imported {len(vals)} dissertations')
 
+conn.commit()
 cur.close()
 conn.close()
 print('Done')
