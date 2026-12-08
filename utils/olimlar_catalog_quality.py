@@ -11,6 +11,7 @@ import unicodedata
 from difflib import SequenceMatcher
 
 from institutions import transliterate
+from utils.oak_person_fields import is_person_field_label
 
 
 SPECIALTY_CODE_RE = re.compile(r"^\d{2}\.\d{2}\.\d{2}$")
@@ -69,6 +70,8 @@ def scholar_name_issue(value):
     text = normalize_scholar_name(value)
     if not text:
         return "empty_or_punctuation_only"
+    if is_person_field_label(text):
+        return "person_field_label"
     tokens = [token for token in _WORD_RE.findall(text) if len(token) > 1]
     all_tokens = _WORD_RE.findall(text)
     # "Karimov A.A." and "A. B. Karimov" are accepted verified-name formats.

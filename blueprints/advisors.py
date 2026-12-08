@@ -20,6 +20,7 @@ import re
 from flask import Blueprint, render_template, request, abort
 from flask_login import current_user
 
+from utils.oak_person_fields import is_person_field_label
 from extensions import cache
 from data import get_connection
 from utils.search_helper import matches_query
@@ -108,6 +109,8 @@ def _advisor_index():
         rows = []
     for r in rows:
         name = r['name']
+        if is_person_field_label(name):
+            continue
         a = {
             'name': name,
             'daraja': (r.get('daraja') or '').strip(),

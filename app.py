@@ -519,6 +519,7 @@ app.config.update(
 # ── Fix 5.3: scholar avatar + patronymic normalization ──────────────────────
 import re as _re_util
 from utils.olim_photos import matched_photo_url
+from utils.oak_person_fields import is_person_field_label
 
 DEFAULT_AVATAR = "/static/images/default-avatar.svg"
 
@@ -2149,7 +2150,7 @@ def _collab_index():
                     if len(n) < 4:
                         return ''
                     low = n.lower()
-                    if 'ф.и.ш' in low or 'f.i.sh' in low or low in ('номаълум', "noma'lum"):
+                    if is_person_field_label(n) or low in ('номаълум', "noma'lum"):
                         return ''
                     return n
                 for olim, daraja, rahbar, o1, o2, o3, ixt, muas, sana in cur.fetchall():

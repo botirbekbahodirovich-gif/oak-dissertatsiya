@@ -184,6 +184,8 @@ def _aggregate_rating(imap, rows, rahbar, opp):
     scholars = {}  # key = lower(cleaned name)
     for olim, keys, daraja, code in rows:
         name = clean_olim_name(olim)
+        if not name:
+            continue
         key = name.lower()
         s = scholars.get(key)
         if not s:

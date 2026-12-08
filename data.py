@@ -13,6 +13,7 @@ GROQ_API_KEY = os.environ.get('GROQ_API_KEY')
 OAK_API_KEY  = os.environ.get('OAK_API_KEY', '')
 from flask import (Blueprint, current_app, jsonify, request, send_file,
                    render_template, abort, redirect, Response)
+from utils.oak_person_fields import is_person_field_label
 from utils.dissertation_stats import YEAR_SQL as _YEAR_EXPR
 from flask_login import login_required
 from extensions import cache
@@ -170,7 +171,7 @@ def get_supervisor_counts() -> dict:
 
 def clean_olim_name(name: str) -> str:
     """Normalize whitespace/newlines; keep up to 3 words; truncate at 35 chars."""
-    if not name:
+    if not name or is_person_field_label(name):
         return ''
     clean = ' '.join(name.split(',')[0].split())
     words = clean.split()
@@ -183,7 +184,7 @@ def get_display_author(dissertation):
     (data_quality='missing_author' — scripts/flag_data_quality.py bilan
     belgilanadi). `dissertation` dict yoki RealDictRow bo'lishi mumkin."""
     olim = (dissertation.get('Olim') or dissertation.get('olim') or '').strip()
-    if not olim:
+    if not olim or is_person_field_label(olim):
         return "Noma'lum muallif"
     return olim
 
@@ -196,6 +197,11 @@ def normalize_row(row):
     if not link and oak_id:
         link = f"https://oak.uz/pages/{oak_id}"
     olim = str(row.get("Olim") or "").strip()
+    supervisor = ' '.join(str(row.get("Ilmiy_rahbar") or "").split())
+    if is_person_field_label(olim):
+        olim = ""
+    if is_person_field_label(supervisor):
+        supervisor = ""
     return {
         "id": row.get("id"),
         "oak_id": oak_id,
@@ -206,11 +212,10 @@ def normalize_row(row):
         "Mavzu": str(row.get("Mavzu") or "").strip(),
         "Ixtisoslik": str(row.get("Ixtisoslik") or "").strip(),
         "Muassasa": str(row.get("Muassasa") or "").strip(),
-        "Ilmiy_rahbar": ' '.join(str(row.get("Ilmiy_rahbar") or "").split()),
-        "Ilmiy_rahbar_short": clean_olim_name(' '.join(str(row.get("Ilmiy_rahbar") or "").split())),
+        "Ilmiy_rahbar": supervisor,
+        "Ilmiy_rahbar_short": clean_olim_name(supervisor),
         "Link": link,
-        "supervisor_count": get_supervisor_counts().get(
-            ' '.join(str(row.get("Ilmiy_rahbar") or "").split()), 1),
+        "supervisor_count": get_supervisor_counts().get(supervisor, 1),
         "DataQuality": row.get("DataQuality") or 'complete',
     }
 
@@ -537,6 +542,14 @@ def get_dissertation_by_id(dissertation_id):
     return rows[0] if rows else None
 
 
+def _dissertation_display_fields(row):
+    row = {k: (str(v).strip() if v is not None else '') for k, v in row.items()}
+    for field in ("Olim", "Ilmiy_rahbar", "Opponent_1", "Opponent_2", "Opponent_3"):
+        if is_person_field_label(row.get(field)):
+            row[field] = ""
+    return row
+
+
 def get_dissertation_detail_by_id(dissertation_id):
     sql = '''
         SELECT
@@ -565,7 +578,7 @@ def get_dissertation_detail_by_id(dissertation_id):
             row = cur.fetchone()
             if row is None:
                 return None
-            return {k: (str(v).strip() if v is not None else '') for k, v in row.items()}
+            return _dissertation_display_fields(row)
     finally:
         conn.close()
 
@@ -1202,7 +1215,7 @@ def _query_full_diss(where_sql, params, order='sana DESC'):
             cur.execute(sql, tuple(params or ()))
             out = []
             for row in cur.fetchall():
-                d = {k: (str(v).strip() if v is not None else '') for k, v in row.items()}
+                d = _dissertation_display_fields(row)
                 d['id'] = row.get('id')
                 d['Olim_short'] = clean_olim_name(d.get('Olim', ''))
                 out.append(d)
@@ -1354,6 +1367,8 @@ def olim_profile(name):
     """Eski indekslangan URL. Username bo'lsa kanonik /username ga 301."""
     from flask import redirect
     term = (name or '').strip()
+    if is_person_field_label(term):
+        abort(404)
     slug = _slug_for_olim(term)
     if slug:
         return redirect('/' + slug, code=301)
@@ -1442,6 +1457,8 @@ def profile_by_bare_username(slug):
 
 def _render_olim_profile(term, canonical=None):
     term = (term or '').strip()
+    if is_person_field_label(term):
+        abort(404)
     canonical = canonical or _load_canonical_researcher(olim_name=term)
     # Exact (case-insensitive) match so links resolve to the correct person in each role.
     own = _query_full_diss('LOWER(TRIM(olim)) = LOWER(TRIM(%s))', (term,), order=_SANA_ORDER_PLAIN)

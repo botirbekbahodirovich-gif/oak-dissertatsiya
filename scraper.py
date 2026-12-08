@@ -24,6 +24,8 @@ import time
 import os
 from datetime import datetime
 
+from utils.oak_person_fields import is_person_field_label, person_field_value
+
 log = logging.getLogger("scraper")
 
 # ----------------- SOZLAMALAR -----------------
@@ -330,7 +332,7 @@ def split_opponents(section, limit=3):
     va ";" siz vergul/bo'shliq bilan ("A, …, дотсент Б Б Б, …").
     Har bir element bazadagi formatda: "F.I.Sh., daraja, unvon".
     """
-    raw = (section or "").strip()
+    raw = person_field_value(section)
     if not raw:
         return []
     if opponents_unreliable(raw):
@@ -342,7 +344,9 @@ def split_opponents(section, limit=3):
             parts = lines
     out = []
     for part in parts:
-        out.extend(_split_by_names(part))
+        part = person_field_value(part)
+        if part:
+            out.extend(_split_by_names(part))
     return [_clean(p) for p in out if _clean(p)][:limit]
 
 
@@ -366,6 +370,17 @@ def _split_by_names(part):
     return [re.sub(r"^[\s,.;]*(?:ва|ҳамда)?\s+", "", piece) for piece in pieces]
 
 
+def extract_supervisor(text, sections):
+    if "ilmiy_rahbar" in sections:
+        value = sections["ilmiy_rahbar"]
+    else:
+        value = extract_field(text, [
+            r"Илмий раҳбар(?:лар)?(?:нинг[^:]*)?",
+            r"Илмий маслаҳатчи",
+        ])
+    return _clean(person_field_value(value))
+
+
 def parse_announcement(text):
     text = fix_homoglyphs(text)
     sections = split_sections(text)
@@ -377,10 +392,6 @@ def parse_announcement(text):
         "ro_yxat_raqami": [
             r"Диссертация мавзуси рўйхатга олинган рақам",
             r"мавзуси рўйҳатга олинган рақам",
-        ],
-        "ilmiy_rahbar": [
-            r"Илмий раҳбар(?:лар)?(?:нинг[^:]*)?",
-            r"Илмий маслаҳатчи",
         ],
         "bajarilgan_muassasa": [
             r"Диссертация бажарилган муассаса(?:лар)? номи",
@@ -397,6 +408,7 @@ def parse_announcement(text):
     # Bo'lim topilsa — undan (to'liq qiymat), aks holda eski extract_field.
     result = {k: (_clean(sections[k]) if sections.get(k) else extract_field(text, v))
               for k, v in fields.items()}
+    result["ilmiy_rahbar"] = extract_supervisor(text, sections)
     if sections.get("yo_nalish"):
         result["yo_nalish"] = _clean(sections["yo_nalish"].split("\n")[0])
     result["mavzu_nomi"] = clean_mavzu(sections.get("mavzu") or result["mavzu"])
@@ -844,20 +856,22 @@ def extract_author_from_title(title):
     200 tadan 18 tasi).
     """
     title = (title or "").strip()
+    if is_person_field_label(title):
+        return ""
     # Kirill: "Фамилия Исм Отасининг фалсафа/фан доктори..."
     m = re.search(
         r'^([А-ЯЎҚҒҲа-яўқғҳёЁ\s\'\-\.]+?)нинг\s+(?:фалсафа|фан)\s+доктори',
         title
     )
     if m:
-        return m.group(1).strip()
+        return person_field_value(m.group(1))
     # Lotin: "Familiya Ism Otasinining falsafa/fan doktori..."
     m = re.search(
         r'^([A-Za-z\s\'\-\.]+?)ning\s+(?:falsafa|fan)\s+doktori',
         title, re.IGNORECASE
     )
     if m:
-        return m.group(1).strip()
+        return person_field_value(m.group(1))
     # Qo'shimchasiz: "Фамилия Исм Отаси [Педагогика фанлари бўйича] фалсафа
     # доктори (PhD) …" — ism 2–5 so'z (ba'zan lotin harfi aralash: "Қуwанишбай").
     m = re.search(
@@ -867,11 +881,11 @@ def extract_author_from_title(title):
     )
     if m:
         # "…ўғлининг Фан доктори" (katta harf) ham shu yerga tushadi.
-        return re.sub(r"нинг$", "", m.group(1).strip())
+        return person_field_value(re.sub(r"нинг$", "", m.group(1).strip()))
     # Zaxira: "нинг" gacha
     m = re.search(r'^(.+?)нинг', title)
     if m:
-        return m.group(1).strip()
+        return person_field_value(m.group(1))
     return ""
 
 
@@ -880,7 +894,7 @@ def _build_record(item, parsed):
     title = fix_homoglyphs(item.get("title", ""))
     olim = extract_author_from_title(title)
     if not olim and item.get("person"):
-        olim = re.sub(r"(нинг|ни)$", "", fix_homoglyphs(item["person"]).strip())
+        olim = person_field_value(re.sub(r"(нинг|ни)$", "", fix_homoglyphs(item["person"]).strip()))
 
     # Daraja: avval sarlavhadan, keyin API "degree", keyin e'lonning o'z matnidan.
     api_degree = item.get("degree") if item.get("degree") in ("PhD", "DSc") else ""
