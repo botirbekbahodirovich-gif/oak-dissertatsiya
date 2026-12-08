@@ -469,7 +469,7 @@ def tahlil_run():
                     return jsonify({
                         'error': 'payment_required',
                         'message': "Bepul oylik limit tugadi. Bitta tahlil — "
-                                   "5,000 so'm yoki Premium — 29,000/oy.",
+                                   "5 000 so'm yoki Premium — 29 000/oy.",
                         'paywall': _PAYWALL_INFO,
                     }), 402
             else:

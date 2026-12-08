@@ -82,6 +82,7 @@ from data_quality.cli_common import (  # noqa: E402
     require_manual_transactions, resolve_connection, truncate)
 from scraper import (  # noqa: E402  — mavjud OAK parsing mantiqi
     degree_from_title, detect_degree, extract_author_from_title, parse_announcement)
+from utils.oak_person_fields import is_person_field_label
 from utils.transliterate import kiril_to_lotin  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -172,20 +173,10 @@ FIELDS: Tuple[Tuple[str, str, callable, str], ...] = (
     ("daraja", "daraja", _norm_degree, "Daraja"),
 )
 
-# Ilmiy rahbar maydonida shablon qolgan bo'lsa, u "to'ldirilgan" emas — bo'sh
-# deb qaraladi, aks holda PLACEHOLDER_SUPERVISOR yozuvlari CONFLICT bo'lib
-# ketardi (validators.py bilan bir xil ro'yxat).
-_PLACEHOLDERS = ("ф.и.ш", "f.i.sh", "ф.и.о", "фиш",
-                 "ининг ф", "ининг f", "нинг ф.и", "нинг f.i")
-
-
 def is_effectively_empty(field: str, value) -> bool:
     if value is None or str(value).strip() == "":
         return True
-    if field == "ilmiy_rahbar":
-        low = str(value).lower()
-        return any(p in low for p in _PLACEHOLDERS)
-    return False
+    return field in ("olim", "ilmiy_rahbar") and is_person_field_label(str(value))
 
 
 # ── manba sahifasi ──────────────────────────────────────────────────────────

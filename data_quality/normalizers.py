@@ -211,9 +211,9 @@ def normalize_organization_name(value: Optional[str]) -> str:
 DEGREE_PHD = "PhD"
 DEGREE_DSC = "DSc"
 
-_DEGREE_PHD_PAT = re.compile(
+PHD_PATTERN = re.compile(
     r"(ph\.?\s*d)|(falsafa\s+doktor)|(фалсафа\s+доктор)", re.IGNORECASE)
-_DEGREE_DSC_PAT = re.compile(
+DSC_PATTERN = re.compile(
     r"(d\.?\s*sc)|(fan(lari)?\s+doktor)|(фан(лари)?\s+доктор)", re.IGNORECASE)
 
 
@@ -225,9 +225,9 @@ def normalize_degree(value: Optional[str]) -> Optional[str]:
     if not v:
         return v
     # DSc is checked first: "fan doktori" must not be shadowed by a loose PhD rule.
-    if _DEGREE_DSC_PAT.search(v):
+    if DSC_PATTERN.search(v):
         return DEGREE_DSC
-    if _DEGREE_PHD_PAT.search(v):
+    if PHD_PATTERN.search(v):
         return DEGREE_PHD
     return v
 

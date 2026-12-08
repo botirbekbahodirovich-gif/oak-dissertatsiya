@@ -22,7 +22,7 @@ SEED_GRANTS = [
          title_uz='DAAD tadqiqot grantlari (doktorantura)',
          organization='DAAD — German Academic Exchange Service', country='Germaniya',
          funding_type='full', academic_levels=['PhD'],
-         deadline='2026-10-15', stipend='€1,300/oy', duration='12–48 oy',
+         deadline='2026-10-15', stipend='€1 300/oy', duration='12–48 oy',
          lang="Nemis (B1) yoki Ingliz (IELTS 6.0+)",
          url='https://www.daad.de/en/study-and-research-in-germany/scholarships/',
          tags=['Yevropa', 'doktorantura', 'tadqiqot'],
@@ -35,7 +35,7 @@ SEED_GRANTS = [
          req=("Magistr diplomi (yoki tugatish arafasida), ilmiy rahbar bilan oldindan "
               "kelishuv (supervision confirmation), kuchli tadqiqot taklifi, "
               "til sertifikati."),
-         ben="€1,300/oy stipendiya, sug'urta, yo'l puli, til kursi, oilaviy nafaqa.",
+         ben="€1 300/oy stipendiya, sug'urta, yo'l puli, til kursi, oilaviy nafaqa.",
          tips=("Avval Germaniyadagi professor bilan bog'lanib, supervision letter oling — "
                "bu arizaning eng muhim qismi. Tadqiqot taklifingizni aniq metodologiya "
                "bilan yozing."),
@@ -70,7 +70,7 @@ SEED_GRANTS = [
          title_uz="Erasmus Mundus qo'shma magistratura dasturlari",
          organization='European Commission', country='Yevropa Ittifoqi',
          funding_type='full', academic_levels=['Master'],
-         deadline='2027-01-15', stipend='€1,400/oy', duration='1–2 yil',
+         deadline='2027-01-15', stipend='€1 400/oy', duration='1–2 yil',
          lang='Ingliz (IELTS 6.5+, dasturga qarab)',
          url='https://www.eacea.ec.europa.eu/scholarships/emjmd-catalogue_en',
          tags=['Yevropa', 'magistratura', 'almashinuv'],
@@ -78,7 +78,7 @@ SEED_GRANTS = [
                "magistratura dasturlari. Har semestr boshqa mamlakatda o'qish imkoniyati.\n\n"
                "150 dan ortiq dastur katalogi mavjud — o'z sohangizga mosini tanlang."),
          req='Bakalavr diplomi, ingliz tili sertifikati, dasturga qarab qo\'shimcha talablar.',
-         ben="To'liq o'qish puli, €1,400/oy, yo'l va viza xarajatlari, sug'urta.",
+         ben="To'liq o'qish puli, €1 400/oy, yo'l va viza xarajatlari, sug'urta.",
          tips=("Bir vaqtning o'zida 3 tagacha dasturga ariza topshirishingiz mumkin — "
                "imkoniyatdan foydalaning. Motivatsiya xatini har dasturga moslashtiring."),
          docs=_D(('Motivation Letter', True, 'Har dasturga alohida moslang'),
@@ -90,7 +90,7 @@ SEED_GRANTS = [
          title_uz='Turkiya stipendiyalari (Türkiye Bursları)',
          organization='Turkish Government', country='Turkiya',
          funding_type='full', academic_levels=['Master', 'PhD'],
-         deadline='2027-02-20', stipend='Magistr ₺9,000 / PhD ₺12,000 oyiga',
+         deadline='2027-02-20', stipend='Magistr ₺9 000 / PhD ₺12 000 oyiga',
          duration='2–4 yil + 1 yil til kursi', lang="Turk (bepul o'rgatiladi) yoki Ingliz",
          url='https://www.turkiyeburslari.gov.tr/',
          tags=['Turkiya', 'magistratura', 'doktorantura'],
@@ -140,7 +140,7 @@ SEED_GRANTS = [
                "bir yillik magistratura stipendiyasi. Istalgan UK universitetida istalgan "
                "yo'nalishda o'qish mumkin.\n\n"
                "Tanlovda liderlik salohiyati va tarmoq qurish qobiliyati asosiy mezon."),
-         req='Bakalavr diplomi, 2 yil ish tajribasi (2,800 soat), 3 ta UK dasturiga ariza.',
+         req='Bakalavr diplomi, 2 yil ish tajribasi (2 800 soat), 3 ta UK dasturiga ariza.',
          ben="O'qish puli, oylik stipendiya, aviachipta, viza, ko'chib o'tish nafaqasi.",
          tips=("4 ta insho yozasiz: liderlik, tarmoq, nima uchun UK, karyera rejasi. "
                "Har birida aniq misollar keltiring — umumiy gaplar rad etiladi."),
@@ -152,7 +152,7 @@ SEED_GRANTS = [
          title_uz='MEXT — Yaponiya hukumati stipendiyasi',
          organization='Ministry of Education, Culture, Sports, Science and Technology (Japan)',
          country='Yaponiya', funding_type='full', academic_levels=['Master', 'PhD'],
-         deadline='2027-05-15', stipend='¥144,000–145,000/oy', duration='2–5 yil',
+         deadline='2027-05-15', stipend='¥144 000–145 000/oy', duration='2–5 yil',
          lang="Yapon yoki Ingliz (dasturga qarab)",
          url='https://www.uz.emb-japan.go.jp/',
          tags=['Yaponiya', 'magistratura', 'doktorantura'],
@@ -161,7 +161,7 @@ SEED_GRANTS = [
                "yo'li orqali ariza topshiriladi.\n\n"
                "Birinchi bosqich — hujjat tanlovi, keyin yozma imtihon va intervyu."),
          req="Diplom, 35 yoshgacha (PhD), tadqiqot rejasi (research plan), sog'liq ma'lumotnomasi.",
-         ben="O'qish bepul, ¥144,000+/oy, aviachipta, viza yordami.",
+         ben="O'qish bepul, ¥144 000+/oy, aviachipta, viza yordami.",
          tips=("Research Plan — eng muhim hujjat: yapon professorining sohasi bilan "
                "bog'lang. Yaponiyadagi professor bilan oldindan email orqali bog'lanish "
                "katta afzallik beradi."),
@@ -174,7 +174,7 @@ SEED_GRANTS = [
          title_uz='GKS — Janubiy Koreya hukumati stipendiyasi',
          organization='National Institute for International Education (NIIED)',
          country='Janubiy Koreya', funding_type='full', academic_levels=['Master', 'PhD'],
-         deadline='2027-02-28', stipend='₩1,000,000–1,100,000/oy',
+         deadline='2027-02-28', stipend='₩1 000 000–1 100 000/oy',
          duration='2–4 yil + 1 yil til kursi', lang="Koreys (bepul o'rgatiladi) yoki Ingliz",
          url='https://www.studyinkorea.go.kr/',
          tags=['Koreya', 'magistratura', 'doktorantura'],
@@ -194,7 +194,7 @@ SEED_GRANTS = [
          title_uz='CSC — Xitoy hukumati stipendiyasi',
          organization='China Scholarship Council', country='Xitoy',
          funding_type='full', academic_levels=['Master', 'PhD'],
-         deadline='2027-03-31', stipend='¥3,000–3,500/oy', duration='2–4 yil',
+         deadline='2027-03-31', stipend='¥3 000–3 500/oy', duration='2–4 yil',
          lang="Xitoy (bepul o'rgatiladi) yoki Ingliz",
          url='https://www.campuschina.org/',
          tags=['Xitoy', 'magistratura', 'doktorantura'],
@@ -203,7 +203,7 @@ SEED_GRANTS = [
                "Elchixona (Type A) yoki to'g'ridan-to'g'ri universitet (Type B) orqali "
                "ariza berish mumkin."),
          req='Diplom, magistr uchun 35, PhD uchun 40 yoshgacha, sog\'liq formasi.',
-         ben="O'qish bepul, yotoqxona, ¥3,000+/oy, sug'urta.",
+         ben="O'qish bepul, yotoqxona, ¥3 000+/oy, sug'urta.",
          tips=("Type B (universitet orqali) yo'lida qabul ehtimoli yuqoriroq. "
                "Professordan acceptance letter olish arizani sezilarli kuchaytiradi."),
          docs=_D(('Study Plan', True, 'Magistr 800+ so\'z, PhD 1500+ so\'z'),
@@ -214,7 +214,7 @@ SEED_GRANTS = [
          title_uz='Stipendium Hungaricum (Vengriya)',
          organization='Tempus Public Foundation', country='Vengriya',
          funding_type='full', academic_levels=['Master', 'PhD'],
-         deadline='2027-01-15', stipend='HUF 43,700–140,000/oy', duration='2–4 yil',
+         deadline='2027-01-15', stipend='HUF 43 700–140 000/oy', duration='2–4 yil',
          lang='Ingliz (dasturga qarab IELTS 5.5–6.5)',
          url='https://stipendiumhungaricum.hu/',
          tags=['Vengriya', 'Yevropa', 'magistratura', 'doktorantura'],
@@ -274,7 +274,7 @@ SEED_GRANTS = [
          title_uz='Shveysariya hukumati mukammallik stipendiyalari',
          organization='FCS — Federal Commission for Scholarships', country='Shveysariya',
          funding_type='full', academic_levels=['PhD', 'Postdoc'],
-         deadline='2026-12-15', stipend='CHF 1,920/oy', duration='1–3 yil',
+         deadline='2026-12-15', stipend='CHF 1 920/oy', duration='1–3 yil',
          lang='Universitet talabiga ko\'ra (Ingliz/Nemis/Fransuz)',
          url='https://www.sbfi.admin.ch/scholarships_eng',
          tags=['Shveysariya', 'doktorantura', 'postdoc'],
@@ -283,7 +283,7 @@ SEED_GRANTS = [
                "EPFL da tadqiqot olib borish mumkin.\n\n"
                "Ariza O'zbekistondagi Shveysariya elchixonasi orqali topshiriladi."),
          req='Magistr diplomi (PhD uchun), Shveysariyadagi professordan qabul xati, tadqiqot rejasi.',
-         ben='CHF 1,920/oy, o\'qish puli, sug\'urta, uy-joy nafaqasi, aviachipta.',
+         ben='CHF 1 920/oy, o\'qish puli, sug\'urta, uy-joy nafaqasi, aviachipta.',
          tips=("Professor bilan oldindan bog'lanib, support letter oling — busiz ariza "
                "ko'rib chiqilmaydi. Research proposal ni professor sohasiga moslang."),
          docs=_D(('Research Proposal', True, '5 sahifagacha'),

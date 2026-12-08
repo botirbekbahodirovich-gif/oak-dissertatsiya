@@ -149,12 +149,12 @@
     if (!statsRes.ok) throw new Error('Summary unavailable');
     const stats = await statsRes.json();
     document.getElementById('summary-chips').innerHTML = `
-      <div class="chip"><i class="bi bi-collection" style="color:var(--color-action);"></i>Jami: <span>${(stats.total||0).toLocaleString('uz')}</span></div>
-      <div class="chip"><i class="bi bi-award" style="color:var(--color-text-secondary);"></i>PhD: <span>${(stats.phd||0).toLocaleString('uz')}</span></div>
-      <div class="chip"><i class="bi bi-patch-star" style="color:var(--color-text-secondary);"></i>DSc: <span>${(stats.dsc||0).toLocaleString('uz')}</span></div>
-      <div class="chip"><i class="bi bi-person-lines-fill" style="color:var(--color-text-secondary);"></i>Ilmiy rahbarlar: <span>${(stats.rahbarlar||0).toLocaleString('uz')}</span></div>
-      <div class="chip"><i class="bi bi-building" style="color:var(--color-text-secondary);"></i>Muassasalar: <span>${(stats.muassasalar||0).toLocaleString('uz')}</span></div>
-      <div class="chip"><i class="bi bi-mortarboard" style="color:var(--color-action);"></i>Olimlar: <span>${(stats.olim||0).toLocaleString('uz')}</span></div>
+      <div class="chip"><i class="bi bi-collection" style="color:var(--color-action);"></i>Jami: <span>${window.olimlarFormatNumber(stats.total || 0)}</span></div>
+      <div class="chip"><i class="bi bi-award" style="color:var(--color-text-secondary);"></i>PhD: <span>${window.olimlarFormatNumber(stats.phd || 0)}</span></div>
+      <div class="chip"><i class="bi bi-patch-star" style="color:var(--color-text-secondary);"></i>DSc: <span>${window.olimlarFormatNumber(stats.dsc || 0)}</span></div>
+      <div class="chip"><i class="bi bi-person-lines-fill" style="color:var(--color-text-secondary);"></i>Ilmiy rahbarlar: <span>${window.olimlarFormatNumber(stats.rahbarlar || 0)}</span></div>
+      <div class="chip"><i class="bi bi-building" style="color:var(--color-text-secondary);"></i>Muassasalar: <span>${window.olimlarFormatNumber(stats.muassasalar || 0)}</span></div>
+      <div class="chip"><i class="bi bi-mortarboard" style="color:var(--color-action);"></i>Olimlar: <span>${window.olimlarFormatNumber(stats.olim || 0)}</span></div>
     `;
 
     // 1. Top 20 universities horizontal bar

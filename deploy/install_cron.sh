@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Fix 5.5: install the daily OAK scraper into the host's cron daemon.
-# Runs scripts/daily_scraper.py every midnight (0 0 * * *).
+# Runs scraper.py every midnight (0 0 * * *).
 #
 # Usage:  sudo bash deploy/install_cron.sh
 #
@@ -26,8 +26,7 @@ install -d -m 755 "$(dirname "$CRON_DST")"
 cat > "$CRON_DST" <<CRON
 # OAK registry daily scraper — midnight execution (managed by install_cron.sh).
 SHELL=/bin/bash
-DATABASE_URL=${DB_URL}
-0 0 * * * ${DEPLOY_USER} cd ${APP_DIR} && ${APP_DIR}/venv/bin/python scripts/daily_scraper.py >> /var/log/oak-scraper.log 2>&1
+0 0 * * * ${DEPLOY_USER} cd ${APP_DIR} && ${APP_DIR}/venv/bin/python scraper.py >> /var/log/oak-scraper.log 2>&1
 CRON
 chmod 644 "$CRON_DST"
 

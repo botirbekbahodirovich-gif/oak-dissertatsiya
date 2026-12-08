@@ -43,7 +43,7 @@
   container.replaceChildren();if(!items.length){var message=document.createElement('p');message.className='ol-chart__state';message.textContent='Bu kesimda ma’lumot topilmadi.';container.append(message);return;}
   var max=Math.max.apply(null,items.map(function(item){return item.count;}))||1;
   var list=document.createElement('ol');list.className='ol-data-bars';
-  items.forEach(function(item){var row=document.createElement('li');var label=document.createElement(item.href?'a':'span');label.textContent=item.label;if(item.href)label.href=item.href;var count=document.createElement('strong');count.textContent=item.count.toLocaleString('uz-UZ');var bar=document.createElement('span');bar.className='ol-data-bars__bar';bar.style.width=Math.max(1,item.count/max*100)+'%';bar.setAttribute('aria-hidden','true');row.append(label,count,bar);list.append(row);});container.append(list);
+  items.forEach(function(item){var row=document.createElement('li');var label=document.createElement(item.href?'a':'span');label.textContent=item.label;if(item.href)label.href=item.href;var count=document.createElement('strong');count.textContent=window.olimlarFormatNumber(item.count);var bar=document.createElement('span');bar.className='ol-data-bars__bar';bar.style.width=Math.max(1,item.count/max*100)+'%';bar.setAttribute('aria-hidden','true');row.append(label,count,bar);list.append(row);});container.append(list);
  }
  function goal(name){try{if(typeof window.ym==='function')window.ym(110348117,'reachGoal',name);}catch(e){}}
  function enhanceTables(root){
