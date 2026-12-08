@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from services.article_sync import persistence as sync_persistence
 from services.article_sync import scheduler_persistence
 from services.article_sync.scheduler_config import (SchedulerConfig,
                                                      scheduler_config_from_env)
@@ -66,7 +65,6 @@ def select_due_articles(conn, config=None, *, article_id=None):
     uchun xavfsiz, hech narsa yozmaydi)."""
     config = config or scheduler_config_from_env()
     with conn.cursor() as cur:
-        sync_persistence.ensure_schema(cur)
         conn.commit()
         due_ids = scheduler_persistence.select_due_article_ids(
             cur, config.interval_days, config.batch_size, article_id=article_id)
@@ -131,7 +129,6 @@ def run_scheduled_metadata_sync(conn, *, config=None, dry_run=False,
     run_id = None
     try:
         with conn.cursor() as cur:
-            scheduler_persistence.ensure_schema(cur)
             run_id = scheduler_persistence.create_run(cur, trigger_type, len(due_ids))
             conn.commit()
 
@@ -180,5 +177,4 @@ def list_recent_runs(conn_or_cur, limit=5):
     yoki connection ikkalasini ham qabul qiladi (route bilan bir xil ochiq
     kursur naqshiga mos)."""
     cur = conn_or_cur
-    scheduler_persistence.ensure_schema(cur)
     return scheduler_persistence.list_recent_runs(cur, limit=limit)

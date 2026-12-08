@@ -98,12 +98,6 @@ class MigrationSafetyTests(unittest.TestCase):
         self.assertIn('ROLLBACK', self.raw.upper())
         self.assertNotIn('DROP COLUMN', self.code.upper())
 
-    def test_the_blueprint_adds_the_same_columns(self):
-        with io.open(BLUEPRINT, encoding='utf-8') as fh:
-            blueprint = fh.read()
-        for column in PROVENANCE_COLUMNS:
-            self.assertIn("'%s'" % column, blueprint, column)
-
 
 class ParentResolutionTests(unittest.TestCase):
     """Rasmiy ota bo'lmasa yozuv KUTIB TURADI — tarmoqqa bog'lanmaydi."""

@@ -37,8 +37,7 @@ IMPORT_POST_ROUTES = [
 @contextlib.contextmanager
 def fake_import_db(connection):
     with mock.patch('blueprints.article_import.get_connection', return_value=connection), \
-            mock.patch('data.get_connection', return_value=connection), \
-            mock.patch('services.article_import.persistence._schema_ready', False):
+            mock.patch('data.get_connection', return_value=connection):
         yield
 
 

@@ -29,8 +29,7 @@ def fake_db(connection, trgm_checked=False):
     Sxema va pg_trgm bayroqlari modul darajasida keshlanadi; har bir test
     toza boshlashi uchun ular ham qayta tiklanadi.
     """
-    with mock.patch('blueprints.articles._schema_ready', False), \
-            mock.patch('blueprints.articles._trgm_checked', trgm_checked), \
+    with mock.patch('blueprints.articles._trgm_checked', trgm_checked), \
             mock.patch('blueprints.articles.get_connection', return_value=connection), \
             mock.patch('data.get_connection', return_value=connection):
         yield

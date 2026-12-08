@@ -68,56 +68,6 @@ def issn_valid(q):
     return s[7] == ('X' if check == 10 else str(check))
 
 
-# ── schema (called from app.py init_database after core tables exist) ──────
-def ensure_schema(cur):
-    for col, typ in (
-        ('name_normalized', 'VARCHAR(600)'),
-        ('quartile', 'VARCHAR(5)'),
-        ('sjr', 'DECIMAL(6,3)'),
-        ('h_index', 'INTEGER'),
-        ('suspect_reason', 'VARCHAR(200)'),
-        ("source", "VARCHAR(30) DEFAULT 'manual'"),
-    ):
-        cur.execute(f"ALTER TABLE journals ADD COLUMN IF NOT EXISTS {col} {typ}")
-    cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_journals_name_trgm "
-                "ON journals USING gin (name_normalized gin_trgm_ops)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_journals_issn "
-                "ON journals (issn) WHERE issn IS NOT NULL")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_journals_eissn "
-                "ON journals (eissn) WHERE eissn IS NOT NULL")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS suspect_publishers (
-            id SERIAL PRIMARY KEY,
-            publisher VARCHAR(400) NOT NULL UNIQUE,
-            publisher_normalized VARCHAR(400),
-            reason VARCHAR(200),
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS journal_search_log (
-            id SERIAL PRIMARY KEY,
-            query VARCHAR(300),
-            result_count INTEGER DEFAULT 0,
-            had_warning BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    # advisory flag saved with a publication when its journal was flagged
-    cur.execute("ALTER TABLE olim_maqolalar "
-                "ADD COLUMN IF NOT EXISTS journal_flag VARCHAR(20)")
-    # backfill normalized titles for rows seeded/added before this column
-    cur.execute("SELECT id, name FROM journals "
-                "WHERE name_normalized IS NULL OR name_normalized = ''")
-    for jid, name in cur.fetchall():
-        cur.execute("UPDATE journals SET name_normalized = %s WHERE id = %s",
-                    (normalize_title(name), jid))
-    cur.execute("SELECT COUNT(*) FROM suspect_publishers")
-    if (cur.fetchone()[0] or 0) == 0:
-        seed_suspects(cur)
-
-
 def seed_suspects(cur, replace=False):
     """Load static/data/suspect_publishers.json into suspect_publishers.
     replace=True wipes the table first (admin re-upload)."""

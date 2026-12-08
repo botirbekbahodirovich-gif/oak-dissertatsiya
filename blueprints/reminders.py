@@ -11,7 +11,7 @@ NOT a parallel scheme on `users`): academic_degree / region / ixtisoslik live on
 olim_profiles, telegram_id on cabinet_users. Site delivery bridges a cabinet user
 to their main-site `users` row by e-mail (same bridge as cabinet.py).
 
-Tables (lazy, idempotent — blueprints/notifications.py pattern):
+Tables (migrations/000_runtime_schema_baseline.sql):
   smart_reminders        — one row per reminder + array targeting columns.
   reminder_sends         — send log; user_id = cabinet_users.id. `days_before`
                            (-1 for manual "Hozir yuborish") participates in the
@@ -46,7 +46,6 @@ from app import csrf
 reminders_bp = Blueprint('reminders', __name__)
 _log = logging.getLogger(__name__)
 
-_schema_ready = False
 
 # type key → (Uzbek label, widget icon)
 REMINDER_TYPES = {
@@ -78,55 +77,6 @@ def _uz_date(d):
         except ValueError:
             return d
     return f"{d.day} {_UZ_MONTHS[d.month - 1]} {d.year}" if d else ''
-
-
-def _ensure_schema(cur):
-    """Idempotently create the smart-reminder tables + indexes."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS smart_reminders (
-            id SERIAL PRIMARY KEY,
-            title VARCHAR(500) NOT NULL,
-            description TEXT,
-            reminder_type VARCHAR(50) NOT NULL,
-            deadline_date DATE,
-            reminder_days_before INTEGER[] DEFAULT '{7, 3, 1}',
-            target_degrees VARCHAR[] DEFAULT '{}',
-            target_specializations VARCHAR[] DEFAULT '{}',
-            target_regions VARCHAR[] DEFAULT '{}',
-            url VARCHAR(500),
-            is_active BOOLEAN DEFAULT TRUE,
-            created_by INTEGER,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_smart_reminders_deadline "
-                "ON smart_reminders(deadline_date) WHERE is_active = TRUE")
-    # Send log — user_id is cabinet_users.id (targeting data lives there).
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS reminder_sends (
-            id SERIAL PRIMARY KEY,
-            reminder_id INTEGER NOT NULL REFERENCES smart_reminders(id) ON DELETE CASCADE,
-            user_id INTEGER NOT NULL,
-            days_before INTEGER NOT NULL DEFAULT -1,
-            sent_at TIMESTAMP DEFAULT NOW(),
-            channel VARCHAR(20) DEFAULT 'site',
-            is_read BOOLEAN DEFAULT FALSE,
-            UNIQUE (reminder_id, user_id, channel, days_before)
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_reminder_sends_reminder "
-                "ON reminder_sends(reminder_id)")
-    # Which channels this reminder goes out on: 'both' | 'site' | 'telegram'.
-    cur.execute("ALTER TABLE smart_reminders ADD COLUMN IF NOT EXISTS "
-                "send_channel VARCHAR(20) DEFAULT 'both'")
-    # Preferences live in notification_prefs (blueprints/notifications.py owns
-    # that schema + the migration off the old user_notification_prefs table).
-    from blueprints.notifications import _ensure_prefs_schema
-    _ensure_prefs_schema(cur)
-    _schema_ready = True
 
 
 # ── matching helpers ─────────────────────────────────────────────────────────
@@ -329,7 +279,6 @@ def process_reminders():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute(f"""
                     SELECT {_REMINDER_COLS} FROM smart_reminders
                     WHERE is_active = TRUE AND deadline_date IS NOT NULL
@@ -420,7 +369,6 @@ def upcoming_reminders():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 items = _relevant_upcoming(cur, limit=5)
             conn.commit()
         finally:
@@ -442,7 +390,6 @@ def reminders_page():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute(f"""
                     SELECT {_REMINDER_COLS} FROM smart_reminders
                     WHERE is_active = TRUE
@@ -548,7 +495,6 @@ def admin_reminders():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             edit_r = _fetch_reminder(cur, edit_id) if edit_id else None
             resp = _render_admin(cur, edit_r)
         conn.commit()
@@ -571,7 +517,6 @@ def admin_reminder_add():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("""
                     INSERT INTO smart_reminders
                         (title, description, reminder_type, deadline_date,
@@ -607,7 +552,6 @@ def admin_reminder_edit(id):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("""
                     UPDATE smart_reminders SET
                         title=%(title)s, description=%(description)s,
@@ -639,7 +583,6 @@ def admin_reminder_delete(id):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("DELETE FROM smart_reminders WHERE id = %s", (id,))
             conn.commit()
         finally:
@@ -664,7 +607,6 @@ def admin_reminder_send_now(id):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 r = _fetch_reminder(cur, id)
                 if not r:
                     flash("Eslatma topilmadi.", "error")
@@ -693,7 +635,6 @@ def admin_reminder_resend(id):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 r = _fetch_reminder(cur, id)
                 if not r:
                     flash("Eslatma topilmadi.", "error")
@@ -741,9 +682,6 @@ def notify_himoya_matches(new_records, dry_run=False, report=None):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
-                from blueprints.notifications import _ensure_schema as _ensure_notif
-                _ensure_notif(cur)
                 users = [u for u in _fetch_audience(cur)
                          if u['ixtisoslik'] and u['prefs'].get('himoya_elon', True)]
                 if not users:

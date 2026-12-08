@@ -3,7 +3,7 @@
 
 `services/article_import/persistence.py` / `services/article_sync/
 scheduler_persistence.py` bilan bir xil naqsh: xom psycopg2 kursor, ORM
-yo'q, sxema lazy + idempotent (migrations/018 bilan AYNAN bir xil DDL).
+yo'q, sxema migrations/018 da.
 """
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from services.article_discovery.scheduler_state import (FREQUENCIES,
                                                          FREQUENCY_WEEKLY,
                                                          RUN_RUNNING)
 
-_schema_ready = False
 
 # Band qilingan (`FOR UPDATE SKIP LOCKED`) qatorga vaqtincha qo'yiladigan
 # "in-flight" belgisi — agar jarayon ijro paytida halokatga uchrasa
@@ -25,52 +24,6 @@ _schema_ready = False
 # QOLMAYDI, lekin darhol qayta ham olinmaydi: keyingi tsikl(lar) bu vaqt
 # o'tgach tabiiy ravishda uni qayta ko'rib chiqadi (§5 crash-safety).
 _CLAIM_HOLD_MINUTES = 60
-
-
-def ensure_schema(cur):
-    """migrations/018 bilan AYNAN bir xil DDL, idempotent (parity test).
-
-    `article_discovery_saved_queries`ning rejalashtirish ustunlari
-    `saved_queries.ensure_schema()`ning O'ZIDA (u jadvalning yagona egasi,
-    §18 — dublikat DDL yo'q) — bu funksiya avval o'shani chaqiradi (bazaviy
-    jadval mavjudligini kafolatlash uchun, `ALTER TABLE ... ADD COLUMN`
-    jadval yo'q bo'lsa xato beradi), keyin FAQAT o'zining yangi
-    `article_discovery_runs` jadvalini yaratadi.
-    """
-    global _schema_ready
-    if _schema_ready:
-        return
-    from services.article_discovery import saved_queries
-    saved_queries.ensure_schema(cur)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS article_discovery_runs (
-            id                SERIAL PRIMARY KEY,
-            saved_query_id    INTEGER      NOT NULL
-                REFERENCES article_discovery_saved_queries(id) ON DELETE CASCADE,
-            trigger_type      VARCHAR(16)  NOT NULL DEFAULT 'manual',
-            status            VARCHAR(24)  NOT NULL DEFAULT 'running',
-            started_at        TIMESTAMP    NOT NULL DEFAULT NOW(),
-            finished_at       TIMESTAMP,
-            providers         JSONB,
-            found_count       INTEGER      NOT NULL DEFAULT 0,
-            new_count         INTEGER      NOT NULL DEFAULT 0,
-            queued_count      INTEGER      NOT NULL DEFAULT 0,
-            duplicate_count   INTEGER      NOT NULL DEFAULT 0,
-            no_doi_count      INTEGER      NOT NULL DEFAULT 0,
-            error_summary     TEXT,
-            import_batch_id   INTEGER
-                REFERENCES article_import_batches(id) ON DELETE SET NULL
-        )""")
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_article_discovery_runs_saved_query "
-        "ON article_discovery_runs (saved_query_id, started_at DESC)")
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_article_discovery_runs_started "
-        "ON article_discovery_runs (started_at DESC)")
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_article_discovery_runs_status "
-        "ON article_discovery_runs (status)")
-    _schema_ready = True
 
 
 def _dict_rows(cur):
@@ -132,7 +85,6 @@ def set_schedule(cur, query_id, *, enabled, frequency):
 
     O'chirilganda `schedule_frequency`/`next_run_at` NULL qilinadi — "off"
     holati chalkash bo'lmasin (masalan eski chastota qolib ketmasin)."""
-    ensure_schema(cur)
     if enabled:
         cur.execute(
             """UPDATE article_discovery_saved_queries SET
@@ -192,7 +144,6 @@ def claim_due_queries(cur, limit):
     ALOHIDA tranzaksiyada, bu vaqtinchalik qiymatni YAKUNIY hisoblangan
     `next_run_at` bilan almashtiradi.
     """
-    ensure_schema(cur)
     cur.execute(
         """SELECT id FROM article_discovery_saved_queries
            WHERE schedule_enabled AND is_active AND next_run_at <= NOW()
@@ -212,7 +163,6 @@ def list_due_queries_preview(cur, limit):
     """Faqat KO'RISH — band qilmaydi, hech narsa yozmaydi (dry-run uchun
     xavfsiz, operator scheduler ishga tushirmasdan "kim due" ko'rishi
     mumkin)."""
-    ensure_schema(cur)
     cur.execute(
         """SELECT id, name FROM article_discovery_saved_queries
            WHERE schedule_enabled AND is_active AND next_run_at <= NOW()
@@ -223,7 +173,6 @@ def list_due_queries_preview(cur, limit):
 # ── Run audit (article_discovery_runs) ───────────────────────────────────────
 
 def create_run(cur, saved_query_id, trigger_type, providers):
-    ensure_schema(cur)
     cur.execute(
         """INSERT INTO article_discovery_runs
               (saved_query_id, trigger_type, status, providers)
@@ -234,7 +183,6 @@ def create_run(cur, saved_query_id, trigger_type, providers):
 
 def finalize_run(cur, run_id, outcome):
     """`outcome` — `services.article_discovery.service.SavedQueryRunResult`."""
-    ensure_schema(cur)
     cur.execute(
         """UPDATE article_discovery_runs SET
               status = %s, finished_at = NOW(), found_count = %s, new_count = %s,
@@ -247,7 +195,6 @@ def finalize_run(cur, run_id, outcome):
 
 
 def list_recent_runs(cur, *, saved_query_id=None, limit=10):
-    ensure_schema(cur)
     if saved_query_id is not None:
         cur.execute(
             """SELECT r.*, q.name AS saved_query_name

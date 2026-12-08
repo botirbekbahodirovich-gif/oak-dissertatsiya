@@ -119,7 +119,6 @@ def test_catalogue_counts_a_real_advisor_and_audits_the_template(monkeypatch):
 
     monkeypatch.setattr(olimlar_catalog, "_scholars_cache", {"data": None})
     monkeypatch.setattr(olimlar_catalog, "get_connection", MagicMock())
-    monkeypatch.setattr(olimlar_catalog, "_ensure_schema", lambda cur: None)
     monkeypatch.setattr(olimlar_catalog, "_fetchall", fetch_rows)
     catalog = olimlar_catalog._build_cache()
     assert [(s["name"], s["total_students"]) for s in catalog["data"]] == [(name, 1)]

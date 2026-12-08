@@ -29,19 +29,6 @@ cabinet_bp = Blueprint('cabinet', __name__)
 
 
 # ── helpers ────────────────────────────────────────────────────────────────
-_user_type_ready = False
-
-
-def _ensure_user_type_column(cur):
-    """cabinet_users.user_type — 'researcher' | 'student' | 'regular' | 'unknown'
-    (default). Drives the post-registration welcome_choose_type gate."""
-    global _user_type_ready
-    if _user_type_ready:
-        return
-    cur.execute("ALTER TABLE cabinet_users ADD COLUMN IF NOT EXISTS "
-                "user_type VARCHAR(20) DEFAULT 'unknown'")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_cabinet_users_type ON cabinet_users(user_type)")
-    _user_type_ready = True
 
 
 def current_cabinet_user():
@@ -52,7 +39,6 @@ def current_cabinet_user():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_user_type_column(cur)
                 cur.execute(
                     "SELECT id, email, telegram_username, telegram_first_name, olim_name, "
                     "COALESCE(user_type, 'unknown') "
@@ -214,7 +200,6 @@ def update_user_type():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_user_type_column(cur)
             cur.execute("UPDATE cabinet_users SET user_type = %s WHERE id = %s", (user_type, uid))
         conn.commit()
     finally:

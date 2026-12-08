@@ -78,7 +78,6 @@ def main(argv=None):
     done = 0
     try:
         with conn.cursor() as cur:
-            payments._ensure_schema(cur)
             for email in emails:
                 cur.execute("SELECT id FROM users WHERE LOWER(email) = %s", (email,))
                 row = cur.fetchone()

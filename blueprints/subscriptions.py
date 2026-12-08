@@ -6,8 +6,8 @@ scraper yangi dissertatsiya qo'shganda (services/oak_notify.py orqali)
 (user_alerts) va xohlasa Telegram xabari yuboradi.
 
 Konvensiyalar (notifications/reminders blueprint'lari kabi):
-  * Sxema lazy + idempotent (_ensure_schema); users.telegram_chat_id ustuni ham
-    shu yerda qo'shiladi (Telegram login callback uni to'ldiradi).
+  * Sxema — migrations/ (users.telegram_chat_id ham; Telegram login callback
+    uni to'ldiradi).
   * Dedup — specialty_notifications_log (obuna+dissertatsiya+kanal bo'yicha).
   * Kod (masalan 05.01.01) `ixtisoslik` ustunida saqlanadi; to'liq nom —
     `ixtisoslik_nomi` da. Moslik: kod yangi yozuv ixtisosligida uchrasa.
@@ -32,44 +32,6 @@ _log = logging.getLogger(__name__)
 
 MAX_SUBSCRIPTIONS = 5
 _CODE_RE = re.compile(r'\d{2}\.\d{2}\.\d{2}')
-
-_schema_ready = False
-
-
-def _ensure_schema(cur):
-    """Obuna jadvallarini idempotent yaratadi + users.telegram_chat_id ustuni."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS specialty_subscriptions (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            ixtisoslik VARCHAR(30) NOT NULL,
-            ixtisoslik_nomi VARCHAR(300),
-            notify_site BOOLEAN DEFAULT TRUE,
-            notify_telegram BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, ixtisoslik)
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_spec_subs_user "
-                "ON specialty_subscriptions(user_id)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS specialty_notifications_log (
-            id SERIAL PRIMARY KEY,
-            subscription_id INTEGER REFERENCES specialty_subscriptions(id) ON DELETE CASCADE,
-            dissertation_id INTEGER REFERENCES dissertations(id),
-            sent_via VARCHAR(20) DEFAULT 'site',
-            sent_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_spec_notif_log_sub "
-                "ON specialty_notifications_log(subscription_id, dissertation_id)")
-    # Telegram bot xabarlari uchun chat id (login callback to'ldiradi; eski
-    # telegram-login foydalanuvchilar uchun emaildan tiklab bo'ladi).
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id BIGINT")
-    _schema_ready = True
 
 
 def _normalize(ixtisoslik, nomi):
@@ -108,7 +70,6 @@ def list_subscriptions():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("""
                 SELECT id, ixtisoslik, ixtisoslik_nomi, notify_site, notify_telegram
                 FROM specialty_subscriptions WHERE user_id = %s ORDER BY created_at
@@ -138,7 +99,6 @@ def add_subscription():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("SELECT COUNT(*) FROM specialty_subscriptions WHERE user_id = %s",
                         (current_user.id,))
             if (cur.fetchone()[0] or 0) >= MAX_SUBSCRIPTIONS:
@@ -175,7 +135,6 @@ def remove_subscription():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("DELETE FROM specialty_subscriptions WHERE id = %s AND user_id = %s",
                         (sub_id, current_user.id))
             deleted = cur.rowcount
@@ -204,7 +163,6 @@ def toggle_subscription():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute(f"UPDATE specialty_subscriptions SET {col} = %s "
                         "WHERE id = %s AND user_id = %s",
                         (enabled, sub_id, current_user.id))
@@ -240,9 +198,6 @@ def notify_specialty_subscribers(new_records, dry_run=False, report=None):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
-                from blueprints.notifications import _ensure_schema as _ensure_notif
-                _ensure_notif(cur)
                 cur.execute("""
                     SELECT s.id, s.user_id, s.ixtisoslik, s.notify_site,
                            s.notify_telegram, u.telegram_chat_id, u.email

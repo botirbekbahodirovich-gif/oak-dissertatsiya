@@ -7,8 +7,8 @@ bog'liq konseptlar ko'rsatiladi. Mavzu tahlili (/mavzu/tahlil) sahifasiga
 preview blok ham shu API dan oziqlanadi (preview=1 — limitga kirmaydi).
 
 Konvensiyalar (topic_analysis/saved blueprint'lari kabi):
-  * Sxema lazy + idempotent (_ensure_schema) — server birinchi so'rovda
-    self-migrate. user_id ga FK yo'q (users legacy SQLite'da — saved.py kabi).
+  * Sxema — migrations/ (scripts/migrate.py); kodda DDL yo'q.
+    user_id ga FK yo'q (users legacy SQLite'da — saved.py kabi).
   * DB — data.get_connection() (PostgreSQL).
   * Kunlik limit DB'da (article_search_log, sessiya emas): bepul 5 qidiruv/kun,
     premium amalda cheksiz (suiiste'molga qarshi qalqon bilan). Sahifalash va
@@ -68,7 +68,6 @@ YEARS_WINDOW = 10              # yillik dinamika: oxirgi 10 yil
 _OPENALEX_ID_RE = re.compile(r'^W\d{4,15}$')
 _CONCEPT_ID_RE = re.compile(r'^C\d{3,12}$')
 
-_schema_ready = False
 _cache = {}                    # key -> (expires_at, data)
 
 _PAYWALL_INFO = {
@@ -82,43 +81,6 @@ _PAYWALL_INFO = {
 
 
 # ── Sxema ─────────────────────────────────────────────────────────────────────
-
-def _ensure_schema(cur):
-    """user_article_bookmarks + article_search_log (idempotent). user_id ga FK
-    ataylab yo'q — users legacy SQLite'da (saved.py bilan bir xil qaror)."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS user_article_bookmarks (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            openalex_id VARCHAR(50) NOT NULL,
-            title VARCHAR(600),
-            authors TEXT,
-            journal VARCHAR(300),
-            year INTEGER,
-            doi VARCHAR(200),
-            oa_url VARCHAR(500),
-            saved_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, openalex_id)
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_bm_user "
-                "ON user_article_bookmarks(user_id, saved_at DESC)")
-    # Kunlik limit (5/kun) + analitika/trending so'rovlar shu jadvaldan.
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS article_search_log (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER,
-            query VARCHAR(300),
-            total_results INTEGER,
-            uzbekistan_results INTEGER,
-            gap_score FLOAT,
-            searched_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_log_user "
-                "ON article_search_log(user_id, searched_at)")
-    _schema_ready = True
 
 
 def _searches_today(cur, user_id):
@@ -333,7 +295,6 @@ def maqolalar_page():
             conn = get_connection()
             try:
                 cur = conn.cursor()
-                _ensure_schema(cur)
                 is_premium = user_has_premium(current_user.id, cur)
                 if not is_premium:
                     searches_left = max(0, FREE_DAILY_LIMIT -
@@ -380,7 +341,6 @@ def api_search():
     conn = get_connection()
     try:
         cur = conn.cursor()
-        _ensure_schema(cur)
         premium = user_has_premium(user_id, cur)
         used = _searches_today(cur, user_id)
         conn.commit()
@@ -456,7 +416,6 @@ def api_search():
         conn = get_connection()
         try:
             cur = conn.cursor()
-            _ensure_schema(cur)
             cur.execute(
                 "INSERT INTO article_search_log "
                 "(user_id, query, total_results, uzbekistan_results, gap_score) "
@@ -510,7 +469,6 @@ def api_bookmark_toggle():
     conn = get_connection()
     try:
         cur = conn.cursor()
-        _ensure_schema(cur)
         cur.execute("DELETE FROM user_article_bookmarks "
                     "WHERE user_id = %s AND openalex_id = %s",
                     (current_user.id, oid))
@@ -542,7 +500,6 @@ def api_bookmark_ids():
     conn = get_connection()
     try:
         cur = conn.cursor()
-        _ensure_schema(cur)
         cur.execute("SELECT openalex_id FROM user_article_bookmarks "
                     "WHERE user_id = %s", (current_user.id,))
         ids = [r[0] for r in cur.fetchall()]
@@ -564,7 +521,6 @@ def saved_articles_page():
     conn = get_connection()
     try:
         cur = conn.cursor()
-        _ensure_schema(cur)
         cur.execute("SELECT COUNT(*) FROM user_article_bookmarks "
                     "WHERE user_id = %s", (current_user.id,))
         total = int(cur.fetchone()[0] or 0)

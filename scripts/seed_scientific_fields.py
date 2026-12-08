@@ -526,9 +526,7 @@ def main(argv=None):
     conn = psycopg2.connect(url)
     try:
         with conn.cursor() as cur:
-            from blueprints.articles import _ensure_schema
-            _ensure_schema(cur)
-
+            # Tables come from migrations/ (scripts/migrate.py apply).
             if args.from_dissertations:
                 raw_entries = entries_from_dissertations(cur)
                 doc = {'source_name': 'OAK import (dissertations)', 'source_url': None,

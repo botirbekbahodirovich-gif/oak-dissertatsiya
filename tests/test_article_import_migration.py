@@ -82,9 +82,6 @@ class PersistenceSchemaMatchesMigrationTests(unittest.TestCase):
         with open(PERSISTENCE, encoding='utf-8') as fh:
             cls.code = fh.read()
 
-    def test_ensure_schema_creates_same_tables(self):
-        for table in TABLES:
-            self.assertIn('CREATE TABLE IF NOT EXISTS %s' % table, self.code)
 
     def test_ensure_schema_has_no_destructive_statements(self):
         upper = self.code.upper()

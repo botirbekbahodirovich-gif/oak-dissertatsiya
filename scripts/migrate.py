@@ -1,7 +1,7 @@
 """SQL migration ledger for migrations/*.sql (schema_migrations).
 
 Until now migrations were applied by hand (psql -f) or lazily by each
-blueprint's _ensure_schema(), so nothing recorded what a database has.
+blueprint's _ensure_schema helper, so nothing recorded what a database has.
 This script keeps that record in schema_migrations (one row per file,
 keyed by file name, with a sha256 of its contents).
 

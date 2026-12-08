@@ -35,8 +35,6 @@ from security import log_exception
 
 notifications_bp = Blueprint('notifications', __name__)
 
-_schema_ready = False
-_prefs_schema_ready = False
 
 # Canonical preference keys. Content prefs gate WHAT a scholar is notified
 # about; channel prefs gate HOW. Everything defaults to ON (opt-out model).
@@ -50,86 +48,6 @@ PREF_KEYS = (
     'telegram_notify', # channel: Telegram bot
     'email_notify',    # channel: e-mail digest (stored now, dispatch needs SMTP)
 )
-
-
-def _ensure_schema(cur):
-    """Idempotently create the notification tables + indexes. Cheap after first run."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    # Global broadcast announcements — text stored once.
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS admin_notifications (
-            id SERIAL PRIMARY KEY,
-            title TEXT,
-            message TEXT NOT NULL,
-            level VARCHAR(20) DEFAULT 'info',
-            is_active BOOLEAN DEFAULT TRUE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            expires_at TIMESTAMP
-        )
-    """)
-    # Read-tracking junction — one row per (user, broadcast). Scales without
-    # duplicating message text; UNIQUE guards against double-inserts.
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS broadcast_reads (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            notification_id INTEGER NOT NULL REFERENCES admin_notifications(id) ON DELETE CASCADE,
-            read_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE (user_id, notification_id)
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_broadcast_reads_user ON broadcast_reads(user_id)")
-    # Targeted personal alerts — bound to a single user_id.
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS user_alerts (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            title TEXT,
-            message TEXT NOT NULL,
-            level VARCHAR(20) DEFAULT 'warning',
-            is_read BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_user_alerts_user ON user_alerts(user_id, is_read)")
-    _schema_ready = True
-
-
-def _ensure_prefs_schema(cur):
-    """Key-value notification preferences per cabinet user. Absence of a row
-    means the default (enabled) — only explicit choices are stored."""
-    global _prefs_schema_ready
-    if _prefs_schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS notification_prefs (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            pref_key VARCHAR(100) NOT NULL,
-            is_enabled BOOLEAN DEFAULT TRUE,
-            updated_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, pref_key)
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_notification_prefs_user "
-                "ON notification_prefs(user_id)")
-    # One-time migration from the earlier column-per-toggle table
-    # (user_notification_prefs) so nobody's saved choices are lost.
-    cur.execute("SELECT to_regclass('user_notification_prefs')")
-    if cur.fetchone()[0]:
-        for old_col, new_key in (('conference_reminders', 'konferensiya'),
-                                 ('grant_reminders', 'grant'),
-                                 ('journal_reminders', 'jurnal'),
-                                 ('telegram_enabled', 'telegram_notify')):
-            cur.execute(f"""
-                INSERT INTO notification_prefs (user_id, pref_key, is_enabled)
-                SELECT user_id, %s, {old_col} FROM user_notification_prefs
-                ON CONFLICT (user_id, pref_key) DO NOTHING
-            """, (new_key,))
-        cur.execute("DROP TABLE user_notification_prefs")
-    _prefs_schema_ready = True
 
 
 def resolve_pref_identity(cur):
@@ -173,7 +91,6 @@ def active_notifications():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 # Unread global broadcasts: active, unexpired, not yet in read matrix.
                 cur.execute("""
                     SELECT n.id, n.title, n.message, n.level
@@ -227,7 +144,6 @@ def dismiss_notification():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 if kind == 'broadcast':
                     # Insert into the read matrix; ignore if already acknowledged.
                     cur.execute("""
@@ -269,7 +185,6 @@ def admin_post_broadcast():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("""
                     INSERT INTO admin_notifications (title, message, level, is_active)
                     VALUES (%s, %s, %s, TRUE) RETURNING id
@@ -304,7 +219,6 @@ def admin_post_alert():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("""
                     INSERT INTO user_alerts (user_id, title, message, level)
                     VALUES (%s, %s, %s, %s) RETURNING id
@@ -328,7 +242,6 @@ def notification_prefs():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_prefs_schema(cur)
                 uid = resolve_pref_identity(cur)
                 if not uid:
                     return jsonify({"success": False, "error": "auth"}), 401

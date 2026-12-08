@@ -48,7 +48,7 @@ To'lov xizmati holati:
                                   yuklanganda va har bir simulyatsiya to'lovida
                                   WARNING darajasida logga yoziladi.
 
-Sxema lazy + idempotent (_ensure_schema) — boshqa blueprint'lar kabi.
+Sxema — migrations/ (add_payments.sql, 000), scripts/migrate.py orqali.
 Kartaning hech qanday rekviziti bizning serverga kelmaydi (redirect modeli).
 """
 import base64
@@ -153,7 +153,6 @@ STATUS_LABELS = {
     'refunded': 'Qaytarildi',
 }
 
-_schema_ready = False
 # per-worker holat: ATMOS token keshi va oddiy rate-limit xotiralari
 _token_cache = {'token': None, 'exp': 0.0}
 _cb_hits = {}            # {ip: [timestamps]} — callback rate-limit
@@ -163,63 +162,6 @@ STATUS_CHECK_MIN_GAP = 5  # soniya — bitta to'lov uchun pay/get oralig'i
 
 
 # ── Sxema ────────────────────────────────────────────────────────────────────
-
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS payments (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id),
-            product_code VARCHAR(40) NOT NULL,
-            amount INTEGER NOT NULL,
-            currency VARCHAR(3) DEFAULT 'UZS',
-            status VARCHAR(20) NOT NULL DEFAULT 'created'
-                CHECK (status IN ('created','pending','paid','failed','cancelled','refunded')),
-            provider VARCHAR(20) DEFAULT 'atmos',
-            provider_transaction_id VARCHAR(100),
-            idempotency_key VARCHAR(64) UNIQUE NOT NULL,
-            paid_at TIMESTAMP,
-            created_at TIMESTAMP DEFAULT NOW(),
-            updated_at TIMESTAMP DEFAULT NOW(),
-            meta JSONB DEFAULT '{}'
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_payments_user "
-                "ON payments(user_id, status)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_payments_provider_tx "
-                "ON payments(provider_transaction_id)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS user_entitlements (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id),
-            entitlement VARCHAR(40) NOT NULL,
-            credits_remaining INTEGER,
-            valid_until TIMESTAMP,
-            source_payment_id INTEGER REFERENCES payments(id),
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_entitlements_user "
-                "ON user_entitlements(user_id, entitlement)")
-    # Har bir callback xom holda saqlanadi — nizolarni hal qilish uchun.
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS payments_log (
-            id SERIAL PRIMARY KEY,
-            payment_id INTEGER,
-            provider_transaction_id VARCHAR(100),
-            event VARCHAR(40),
-            raw TEXT,
-            ip VARCHAR(64),
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    """)
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN DEFAULT FALSE")
-    # Tarif kaliti (week/month/year) — mavzu tahlili limiti shunga bog'liq.
-    # migrations/031_user_entitlements_plan.sql bilan bir xil (idempotent).
-    cur.execute("ALTER TABLE user_entitlements ADD COLUMN IF NOT EXISTS plan VARCHAR(10)")
-    _schema_ready = True
 
 
 def _log_event(cur, event, payment_id=None, tx_id=None, raw=''):
@@ -257,7 +199,6 @@ def premium_plan(user_id, cur=None):
         if own:
             conn = get_connection()
             cur = conn.cursor()
-        _ensure_schema(cur)
         cur.execute(
             """
             SELECT COALESCE(plan, %s) FROM user_entitlements
@@ -300,7 +241,6 @@ def consume_credit(user_id, entitlement, cur=None):
         if own:
             conn = get_connection()
             cur = conn.cursor()
-        _ensure_schema(cur)
         cur.execute(
             """
             UPDATE user_entitlements
@@ -340,7 +280,6 @@ def credits_remaining(user_id, entitlement, cur=None):
         if own:
             conn = get_connection()
             cur = conn.cursor()
-        _ensure_schema(cur)
         cur.execute(
             "SELECT COALESCE(SUM(credits_remaining), 0) FROM user_entitlements "
             "WHERE user_id = %s AND entitlement = %s", (user_id, entitlement))
@@ -645,7 +584,6 @@ def pay_create():
     payment_id = None
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute(
                 "INSERT INTO payments (user_id, product_code, amount, idempotency_key) "
                 "VALUES (%s, %s, %s, %s) RETURNING id",
@@ -746,7 +684,6 @@ def atmos_callback():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             _log_event(cur, 'callback', tx_id=payload.get('transaction_id'), raw=raw)
         conn.commit()
 
@@ -841,7 +778,6 @@ def pay_return():
     payment = None
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             if payment_id:
                 payment = _fetch_payment(
                     cur, "id = %s AND user_id = %s", (payment_id, current_user.id))
@@ -886,7 +822,6 @@ def pay_status(payment_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             payment = _fetch_payment(
                 cur, "id = %s AND user_id = %s", (payment_id, current_user.id))
         if payment is None:
@@ -964,7 +899,6 @@ def my_payments():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute(
                 "SELECT id, product_code, amount, status, created_at, paid_at "
                 "FROM payments WHERE user_id = %s ORDER BY id DESC LIMIT 100", (uid,))
@@ -1022,7 +956,6 @@ def admin_payments():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute(
                 f"""
                 SELECT p.id, u.username, u.email, p.product_code, p.amount,
@@ -1074,7 +1007,6 @@ def admin_refund(payment_id):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             payment = _fetch_payment(cur, "id = %s", (payment_id,))
             if payment is None or payment['status'] != 'paid':
                 conn.commit()

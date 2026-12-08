@@ -109,8 +109,7 @@ class _PaymentsCase(unittest.TestCase):
 
     def setUp(self):
         self.db = FakeDB(self.rules)
-        for name, value in (("_schema_ready", True),
-                            ("ATMOS_CONSUMER_KEY", self.keys[0]),
+        for name, value in (("ATMOS_CONSUMER_KEY", self.keys[0]),
                             ("ATMOS_CONSUMER_SECRET", self.keys[1]),
                             ("ATMOS_STORE_ID", self.keys[2]),
                             ("ATMOS_API_KEY", ""),
@@ -675,11 +674,6 @@ class PaywallAssetsTests(unittest.TestCase):
 # ── 6. Skriptlar va migratsiya ───────────────────────────────────────────────
 
 class ScriptTests(unittest.TestCase):
-    def setUp(self):
-        p = patch.object(payments, "_schema_ready", True)
-        p.start()
-        self.addCleanup(p.stop)
-
     def _run(self, module, argv, rules):
         db = FakeDB(rules)
         with patch("data.get_connection", db.connection), \
@@ -804,10 +798,6 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"\b(ALTER|CREATE|DROP|UPDATE|DELETE|INSERT)\b", body)), 1)
         down = _read("migrations/rollback/031_user_entitlements_plan.down.sql")
         self.assertIn("DROP COLUMN IF EXISTS plan", down)
-
-    def test_lazy_schema_matches_the_migration(self):
-        self.assertIn("ALTER TABLE user_entitlements ADD COLUMN IF NOT EXISTS plan VARCHAR(10)",
-                      inspect.getsource(payments._ensure_schema))
 
 
 if __name__ == "__main__":

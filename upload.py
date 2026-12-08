@@ -153,22 +153,6 @@ _DB_COLS = [
 ]
 
 
-def _ensure_extra_columns(conn):
-    """Add any missing columns used by the bulk upload."""
-    extra = [
-        ('fan_tarmoqi',          'TEXT'),
-        ('ixtisoslik_nomi',      'TEXT'),
-        ('ilmiy_kengash',        'TEXT'),
-        ('oak_id',               'TEXT UNIQUE'),
-    ]
-    with conn.cursor() as cur:
-        for col, col_type in extra:
-            cur.execute(
-                "ALTER TABLE dissertations ADD COLUMN IF NOT EXISTS %s %s" % (col, col_type)
-            )
-    conn.commit()
-
-
 def _read_file(extension, raw) -> pd.DataFrame:
     if extension == 'xlsx':
         return pd.read_excel(io.BytesIO(raw), dtype=str)
@@ -206,7 +190,6 @@ def clear_and_upload():
 
     try:
         conn = get_connection()
-        _ensure_extra_columns(conn)
 
         with conn.cursor() as cur:
             # Delete everything

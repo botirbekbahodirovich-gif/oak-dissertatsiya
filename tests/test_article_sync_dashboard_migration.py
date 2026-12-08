@@ -108,10 +108,6 @@ class PersistenceSchemaMatchesMigrationTests(unittest.TestCase):
                        'has_provider_issue'):
             self.assertIn(column, self.code, column)
 
-    def test_ensure_schema_checked_by_is_nullable(self):
-        self.assertIn('checked_by                  INTEGER,', self.code)
-        self.assertNotIn('checked_by                  INTEGER      NOT NULL', self.code)
-
 
 if __name__ == '__main__':
     unittest.main()

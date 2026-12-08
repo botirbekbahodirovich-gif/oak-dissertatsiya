@@ -34,7 +34,6 @@ def _dismiss_url(sync_id):
 def fake_sync_db(connection):
     with mock.patch('blueprints.articles.get_connection', return_value=connection), \
             mock.patch('data.get_connection', return_value=connection), \
-            mock.patch('services.article_sync.persistence._schema_ready', False), \
             mock.patch('blueprints.articles._metadata_rate_limited', return_value=False):
         yield
 

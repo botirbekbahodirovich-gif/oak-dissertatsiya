@@ -12,18 +12,17 @@ are optional for the catalog.
 pip install -r requirements.txt
 cp .env.example .env
 # Edit .env before running the next commands.
-python scripts/create_tables.py
-APP_ENV=development flask --app app routes >/dev/null
-python scripts/migrate.py status
 python scripts/migrate.py apply --yes
+python scripts/create_tables.py
 APP_ENV=development flask --app app run
 ```
 
-The bootstrap creates the base schema and seeds the sample CSV only in an
-empty dissertations table. The development app initializes its remaining
-tables. Review migration status before applying outstanding migrations.
-Existing deployments should check the migration ledger and baseline already
-applied SQL as described in [the staging runbook](docs/STAGING_RUNBOOK.md).
+`migrate.py apply` builds the whole schema from `migrations/` (the app never
+creates tables itself, see [docs/migrations.md](docs/migrations.md)).
+`create_tables.py` then seeds the sample CSV, only into an empty
+dissertations table. Existing deployments should check the migration ledger
+and record a baseline for already applied SQL as described in
+[docs/migrations.md](docs/migrations.md).
 The public reporting queries require the merge marker from migration
 `006_dissertation_merge_support.sql` and the institution IDs from migration
 020 before switching application traffic to this release.

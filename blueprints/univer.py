@@ -45,7 +45,6 @@ from app import csrf
 
 univer_bp = Blueprint('univer', __name__)
 
-_schema_ready = False
 
 _CACHE_TTL = 900            # universitet-skopli agregat keshi — 15 daqiqa
 _NAV_TTL = 120              # navbar bayrog'i keshi — 2 daqiqa
@@ -64,120 +63,6 @@ _DSC_LIKE = f"({DEGREE_SQL}) = 'DSc'"
 def _conn():
     from data import get_connection
     return get_connection()
-
-
-# ── sxema (lazy, idempotent — migrations/add_university_panel.sql aksi) ──────
-
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS university_staff (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            canonical_institution VARCHAR(500) NOT NULL,
-            role VARCHAR(30) NOT NULL DEFAULT 'staff'
-                CHECK (role IN ('owner', 'staff', 'viewer')),
-            title VARCHAR(200),
-            invited_by INTEGER REFERENCES users(id),
-            status VARCHAR(20) DEFAULT 'active'
-                CHECK (status IN ('active', 'suspended')),
-            created_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, canonical_institution)
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_university_staff_user "
-                "ON university_staff(user_id) WHERE status = 'active'")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_university_staff_inst "
-                "ON university_staff(canonical_institution)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS university_licenses (
-            id SERIAL PRIMARY KEY,
-            canonical_institution VARCHAR(500) UNIQUE NOT NULL,
-            plan VARCHAR(20) DEFAULT 'pilot'
-                CHECK (plan IN ('pilot', 'standard', 'premium')),
-            valid_until DATE,
-            max_staff INTEGER DEFAULT 5,
-            created_at TIMESTAMP DEFAULT NOW(),
-            notes TEXT
-        )""")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS university_invite_tokens (
-            id SERIAL PRIMARY KEY,
-            token VARCHAR(64) UNIQUE NOT NULL,
-            license_id INTEGER NOT NULL
-                REFERENCES university_licenses(id) ON DELETE CASCADE,
-            created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '7 days'),
-            used_by INTEGER REFERENCES users(id),
-            used_at TIMESTAMP,
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_university_invite_token "
-                "ON university_invite_tokens(token)")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS "
-                "hide_from_university BOOLEAN DEFAULT FALSE")
-    # ── Part 2: boshqaruv, hisobotlar, engagement ────────────────────────
-    # jurnallar: universitetga bog'lash + so'rov oqimi (journals jadvali
-    # app.py init'da yaratiladi — bu ALTERlar xavfsiz)
-    try:
-        for _col, _typ in (('canonical_institution', 'VARCHAR(500)'),
-                           ('submitted_by', 'INTEGER'),
-                           ('moderation_status', "VARCHAR(20) DEFAULT 'approved'")):
-            cur.execute(f"ALTER TABLE journals ADD COLUMN IF NOT EXISTS {_col} {_typ}")
-    except Exception:
-        pass  # journals hali yo'q muhit (toza test bazasi) — keyingi so'rovda
-    # taklif tokenlari: doktorant roli + email logi
-    cur.execute("ALTER TABLE university_invite_tokens "
-                "ADD COLUMN IF NOT EXISTS role VARCHAR(30) DEFAULT 'staff'")
-    cur.execute("ALTER TABLE university_invite_tokens "
-                "ADD COLUMN IF NOT EXISTS email VARCHAR(255)")
-    # doktorant ↔ universitet to'g'ridan-to'g'ri bog'lash (taklif qabulida)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS university_doctorant_links (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            canonical_institution VARCHAR(500) NOT NULL,
-            invited_by INTEGER REFERENCES users(id),
-            created_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, canonical_institution)
-        )""")
-    # kunlik xodim digest'i: xodim darajasida ON/OFF + kunlik dedup logi
-    cur.execute("ALTER TABLE university_staff "
-                "ADD COLUMN IF NOT EXISTS digest_enabled BOOLEAN DEFAULT TRUE")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS university_digest_log (
-            id SERIAL PRIMARY KEY,
-            canonical_institution VARCHAR(500) NOT NULL,
-            digest_date DATE NOT NULL DEFAULT CURRENT_DATE,
-            events_count INTEGER DEFAULT 0,
-            sent_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(canonical_institution, digest_date)
-        )""")
-    # ommaviy profil (litsenziya perki) — canonical nom bilan kalitlangan
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS university_public_profiles (
-            id SERIAL PRIMARY KEY,
-            canonical_institution VARCHAR(500) UNIQUE NOT NULL,
-            description TEXT,
-            website VARCHAR(500),
-            logo_url VARCHAR(500),
-            contact_email VARCHAR(255),
-            updated_by INTEGER REFERENCES users(id),
-            updated_at TIMESTAMP DEFAULT NOW()
-        )""")
-    # audit jurnali — har bir boshqaruv amali uchun bitta qator
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS university_audit_log (
-            id SERIAL PRIMARY KEY,
-            canonical_institution VARCHAR(500) NOT NULL,
-            user_id INTEGER REFERENCES users(id),
-            action VARCHAR(200) NOT NULL,
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_univ_audit "
-                "ON university_audit_log(canonical_institution, created_at DESC)")
-    _schema_ready = True
 
 
 def _audit(cur, canonical, action):
@@ -224,7 +109,6 @@ def _resolve_access():
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute(
                     "SELECT canonical_institution, role, title "
                     "FROM university_staff "
@@ -370,7 +254,6 @@ def _build_univ_stats(canonical):
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 variants = _variants(cur, canonical)
                 this_year = date.today().year
                 W = "d.merged_into_id IS NULL AND TRIM(d.muassasa) = ANY(%s)"
@@ -591,7 +474,6 @@ def univer_sozlamalar():
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("SELECT COALESCE(digest_enabled, TRUE) "
                             "FROM university_staff WHERE user_id = %s "
                             "AND canonical_institution = %s",
@@ -803,7 +685,6 @@ def _doctoral_rows(canonical):
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 users = _doctoral_user_ids(cur, canonical)
                 if not users:
                     return []
@@ -955,7 +836,6 @@ def _advisor_load(canonical):
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 users = _doctoral_user_ids(cur, canonical)
                 if users:
                     for name, cnt in _fetchall(cur, """
@@ -1012,7 +892,6 @@ def api_doktorant_detail(uid):
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 users = _doctoral_user_ids(cur, canonical)
                 if uid not in users:
                     # boshqa universitet doktoranti yoki yashiringan — 403
@@ -1156,7 +1035,6 @@ def api_staff_add():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             lic = _license_row(cur, canonical)
             max_staff = lic['max_staff'] if lic else DEFAULT_MAX_STAFF
             ok, msg = _add_staff(cur, canonical, ident,
@@ -1195,7 +1073,6 @@ def api_staff_role(sid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             _staff_row_for_update(cur, sid, canonical)
             cur.execute("UPDATE university_staff SET role = %s WHERE id = %s",
                         (role, sid))
@@ -1213,7 +1090,6 @@ def api_staff_suspend(sid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             row = _staff_row_for_update(cur, sid, canonical)
             cur.execute("UPDATE university_staff SET status = "
                         "CASE WHEN status = 'active' THEN 'suspended' "
@@ -1238,7 +1114,6 @@ def api_privacy():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             if request.method == 'POST':
                 hidden = bool((request.get_json(silent=True) or {}).get('hidden'))
                 cur.execute("UPDATE users SET hide_from_university = %s "
@@ -1267,7 +1142,6 @@ def univer_invite_landing(token):
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("""
                     SELECT t.id, t.license_id, t.expires_at, t.used_by,
                            l.canonical_institution, COALESCE(t.role, 'staff')
@@ -1300,7 +1174,6 @@ def univer_invite_respond(token):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("""
                 SELECT t.id, t.expires_at, t.used_by, t.created_by,
                        l.canonical_institution, l.max_staff, l.valid_until,
@@ -1386,7 +1259,6 @@ def admin_licenses():
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("""
                     SELECT l.id, l.canonical_institution, l.plan, l.valid_until,
                            l.max_staff, l.created_at, l.notes,
@@ -1438,7 +1310,6 @@ def admin_license_create():
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("""
                     INSERT INTO university_licenses
                         (canonical_institution, plan, valid_until, max_staff, notes)
@@ -1465,7 +1336,6 @@ def admin_license_detail(lid):
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute(f"SELECT {', '.join(_LIC_COLS)} FROM university_licenses "
                             "WHERE id = %s", (lid,))
                 r = cur.fetchone()
@@ -1511,7 +1381,6 @@ def admin_license_staff_add(lid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("SELECT canonical_institution, max_staff "
                         "FROM university_licenses WHERE id = %s", (lid,))
             r = cur.fetchone()
@@ -1559,7 +1428,6 @@ def admin_license_staff_action(lid, sid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("SELECT canonical_institution FROM university_licenses "
                         "WHERE id = %s", (lid,))
             r = cur.fetchone()
@@ -1599,7 +1467,6 @@ def admin_license_invite_link(lid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("SELECT id FROM university_licenses WHERE id = %s", (lid,))
             if not cur.fetchone():
                 return jsonify({'success': False, 'error': 'Litsenziya topilmadi'}), 404
@@ -1638,8 +1505,8 @@ def _organizer_match_sql(latin_name):
 
 def _uni_conferences(cur, canonical):
     """Universitet konferensiyalari: o'ziniki (canonical) + organizer mosi."""
-    from blueprints.conferences import _ensure_schema as _ensure_conf
-    _ensure_conf(cur)
+    from blueprints.conferences import _sync_conference_data as _sync_conf
+    _sync_conf(cur)
     org_sql, org_params = _organizer_match_sql(_latin(canonical))
     cur.execute(f"""
         SELECT c.id, c.title, c.title_slug, c.start_date, c.end_date, c.city,
@@ -1670,7 +1537,6 @@ def univer_conferences_page():
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 items = _uni_conferences(cur, ctx['canonical'])
                 cur.execute("SELECT name FROM conference_fields ORDER BY name")
                 fields = [r[0] for r in cur.fetchall()]
@@ -1704,10 +1570,9 @@ def api_uni_conference_add():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
-            from blueprints.conferences import (_ensure_schema as _ensure_conf,
+            from blueprints.conferences import (_sync_conference_data as _sync_conf,
                                                 make_slug)
-            _ensure_conf(cur)
+            _sync_conf(cur)
             slug = make_slug(v['title'], cur)
             cur.execute("""
                 INSERT INTO conferences
@@ -1757,7 +1622,6 @@ def api_uni_conference_update(cid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             _own_conference_or_403(cur, canonical, cid)
             cur.execute("""
                 UPDATE conferences SET title = %s, field = %s, city = %s,
@@ -1786,7 +1650,6 @@ def api_uni_conference_toggle(cid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             _own_conference_or_403(cur, canonical, cid)
             cur.execute("""
                 UPDATE conferences SET is_active = NOT is_active, updated_at = NOW()
@@ -1816,7 +1679,6 @@ def univer_journals_page():
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 org_sql, org_params = _organizer_match_sql(_latin(ctx['canonical']))
                 pub_sql = org_sql.replace('organizer', 'publisher')
                 cur.execute(f"""
@@ -1868,7 +1730,6 @@ def api_uni_journal_request():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             from blueprints.journal_check import normalize_title
             cur.execute("""
                 INSERT INTO journals (name, name_normalized, issn, website,
@@ -1903,7 +1764,6 @@ def admin_journal_approve(jid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("UPDATE journals SET moderation_status = 'approved', "
                         "is_active = TRUE, updated_at = NOW() "
                         "WHERE id = %s AND moderation_status = 'pending' "
@@ -1930,7 +1790,6 @@ def _doctorant_invites(canonical):
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 cur.execute("""
                     SELECT t.email, t.token, t.created_at, t.expires_at,
                            t.used_at, u.username
@@ -1986,7 +1845,6 @@ def api_doctorant_invites():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("SELECT id FROM university_licenses "
                         "WHERE canonical_institution = %s", (canonical,))
             lic = cur.fetchone()
@@ -2023,7 +1881,6 @@ def api_digest_pref():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("UPDATE university_staff SET digest_enabled = %s "
                         "WHERE user_id = %s AND canonical_institution = %s",
                         (enabled, current_user.id, canonical))
@@ -2088,12 +1945,6 @@ def dispatch_univer_digest():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
-            try:
-                from blueprints.notifications import _ensure_schema as _ensure_notif
-                _ensure_notif(cur)
-            except Exception:
-                pass
             cur.execute("""
                 SELECT canonical_institution FROM university_licenses
                 WHERE valid_until IS NULL OR valid_until >= CURRENT_DATE
@@ -2184,7 +2035,6 @@ def _report_data(canonical, y0, y1, m0, m1, sections):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             variants = _variants(cur, canonical)
             W = "d.merged_into_id IS NULL AND TRIM(d.muassasa) = ANY(%s)"
             yr = (f"d.sana ~ '(19|20)\\d{{2}}' "
@@ -2298,7 +2148,6 @@ def univer_report_generate():
         conn = _conn()
         try:
             with conn.cursor() as cur:
-                _ensure_schema(cur)
                 _audit(cur, canonical,
                        f"Hisobot yaratildi ({period_label}, {fmt})")
             conn.commit()
@@ -2439,7 +2288,6 @@ def api_public_profile():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("""
                 INSERT INTO university_public_profiles
                     (canonical_institution, description, website, logo_url,

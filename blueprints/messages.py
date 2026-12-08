@@ -22,7 +22,6 @@ from app import csrf
 
 messages_bp = Blueprint('messages', __name__)
 
-_schema_ready = False
 
 MAX_BODY = 10000
 FILE_MAX_BYTES = 10 * 1024 * 1024   # 10MB
@@ -39,51 +38,6 @@ _ALLOWED_FILES = {
     'application/zip': (('.zip',), 'other'),
     'application/x-zip-compressed': (('.zip',), 'other'),
 }
-
-
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
-        return
-    # diss_projects FK uchun dissertation modulining sxemasi ham kerak
-    from blueprints.dissertation import _ensure_schema as _diss_schema
-    _diss_schema(cur)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS conversations (
-            id SERIAL PRIMARY KEY,
-            conversation_type VARCHAR(20) DEFAULT 'direct'
-                CHECK (conversation_type IN ('direct', 'dissertation')),
-            dissertation_id INTEGER REFERENCES diss_projects(id) ON DELETE SET NULL,
-            created_at TIMESTAMP DEFAULT NOW(),
-            last_message_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS conversation_participants (
-            conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            last_read_at TIMESTAMP DEFAULT NOW(),
-            is_muted BOOLEAN DEFAULT FALSE,
-            PRIMARY KEY (conversation_id, user_id)
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_conv_participants_user "
-                "ON conversation_participants(user_id)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS messages (
-            id SERIAL PRIMARY KEY,
-            conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-            sender_id INTEGER NOT NULL REFERENCES users(id),
-            body TEXT,
-            attachment_url VARCHAR(600),
-            attachment_name VARCHAR(300),
-            attachment_type VARCHAR(50),
-            attachment_size INTEGER,
-            is_deleted BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            CHECK (body IS NOT NULL OR attachment_url IS NOT NULL)
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_messages_conversation "
-                "ON messages(conversation_id, created_at DESC)")
-    _schema_ready = True
 
 
 def _conn():
@@ -129,7 +83,6 @@ def ensure_direct_conversation(cur, user_a, user_b):
     """Ikki foydalanuvchi orasidagi direct suhbatni topadi yoki yaratadi.
     (conversation_id, created) qaytaradi. current_user'ga BOG'LIQ EMAS —
     dissertatsiya moduli qabul qilinganda avtomatik chaqirish uchun."""
-    _ensure_schema(cur)
     if user_a == user_b:
         return None, False
     cur.execute("""
@@ -198,7 +151,6 @@ def inbox():
     convs = []
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             # inbox — 1 so'rov: suhbat + qarshi tomon + oxirgi xabar + unread
             cur.execute("""
                 SELECT c.id, c.conversation_type, c.last_message_at,
@@ -237,7 +189,6 @@ def thread(conversation_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             _require_participant(cur, conversation_id)
             _purge_old_messages(cur, conversation_id)   # 3 kunlik retention (lazy)
             cur.execute("""
@@ -274,7 +225,6 @@ def start_conversation():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             if data.get('dissertation_id'):
                 from blueprints.dissertation import get_dissertation_or_403
                 p, role = get_dissertation_or_403(cur, int(data['dissertation_id']))
@@ -376,7 +326,6 @@ def send_message(conversation_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             _require_participant(cur, conversation_id)
             _purge_old_messages(cur, conversation_id)   # 3 kunlik retention (lazy)
             cur.execute(f"""
@@ -418,7 +367,6 @@ def upload_attachment(conversation_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             _require_participant(cur, conversation_id)
             try:
                 updir = os.path.join(current_app.static_folder, 'uploads', 'chat',
@@ -455,7 +403,6 @@ def poll_messages(conversation_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             _require_participant(cur, conversation_id)
             cur.execute(f"""
                 SELECT {_MSG_COLS} FROM messages
@@ -480,7 +427,6 @@ def older_messages(conversation_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             _require_participant(cur, conversation_id)
             cur.execute(f"""
                 SELECT {_MSG_COLS} FROM messages
@@ -500,7 +446,6 @@ def unread_count():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("""
                 SELECT COUNT(*) FROM messages m
                 JOIN conversation_participants cp
@@ -540,7 +485,6 @@ def messages_cleanup():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
             cur.execute("SELECT COUNT(*) FROM messages "
                         "WHERE created_at < NOW() - make_interval(days => %s)",
                         (RETENTION_DAYS,))

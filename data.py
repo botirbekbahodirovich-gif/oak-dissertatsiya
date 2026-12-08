@@ -291,7 +291,7 @@ def _build_filter_clause(search, daraja, muassasa, ixtisoslik,
         sc = f"%{latin_to_cyrillic(search).lower()}%"
         # Xato harf/harf almashinuvi uchun qo'shimcha qatlam (Atajanov<->Atajonov
         # kabi) — faqat ism ustunlarida (olim, ilmiy_rahbar), 3+ belgi so'rovda.
-        # idx_trgm_olim / idx_trgm_rahbar allaqachon mavjud (app.py _ensure_schema).
+        # idx_trgm_olim / idx_trgm_rahbar allaqachon mavjud (migrations/000).
         fuzzy = len(search) >= 3
         if scope == 'olim':
             clause = "(LOWER(TRIM(olim)) LIKE %s OR LOWER(TRIM(olim)) LIKE %s"
@@ -759,26 +759,6 @@ def filters():
 #  mavjud _build_filter_clause ga delegatsiya qilinadi (translit saqlangan).
 # ═════════════════════════════════════════════════════════════════════════
 
-_bookmarks_ready = False
-
-
-def _ensure_dashboard_schema(cur):
-    global _bookmarks_ready
-    if _bookmarks_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS user_bookmarks (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            dissertation_id INTEGER NOT NULL REFERENCES dissertations(id) ON DELETE CASCADE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(user_id, dissertation_id)
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_user_bookmarks_user "
-                "ON user_bookmarks(user_id, created_at DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_dissertations_fan_tarmoqi "
-                "ON dissertations(fan_tarmoqi)")
-    _bookmarks_ready = True
 
 
 def _csvlist(s):
@@ -953,7 +933,6 @@ def dashboard_search():
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                _ensure_dashboard_schema(cur)
                 w, p = _dashboard_where(f, user_id=uid)
                 cur.execute(f"SELECT COUNT(*) FROM dissertations d{w}", p)
                 total = cur.fetchone()[0] or 0
@@ -1021,7 +1000,6 @@ def bookmark_toggle():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            _ensure_dashboard_schema(cur)
             cur.execute("DELETE FROM user_bookmarks "
                         "WHERE user_id = %s AND dissertation_id = %s",
                         (current_user.id, did))

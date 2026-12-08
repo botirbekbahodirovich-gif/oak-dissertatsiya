@@ -51,7 +51,6 @@ def revoke(args, payments, get_connection):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            payments._ensure_schema(cur)
             user = find_user(cur, args.user)
             if user is None:
                 print(f"topilmadi: '{args.user}'")
@@ -113,7 +112,6 @@ def main(argv=None):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            payments._ensure_schema(cur)
             user = find_user(cur, args.user)
             if user is None:
                 print(f"topilmadi: '{args.user}' — foydalanuvchi avval saytga kirgan bo'lishi kerak")

@@ -1,60 +1,12 @@
 # -*- coding: utf-8 -*-
 """DB qatlami — `article_metadata_syncs` + `scientific_articles` apply
 (Phase 2C.3A). Konvensiya `services/article_import/persistence.py` bilan
-bir xil: xom psycopg2 kursor, ORM yo'q, sxema lazy + idempotent.
+bir xil: xom psycopg2 kursor, ORM yo'q, sxema migrations/ da.
 """
 from __future__ import annotations
 
 import json
 from datetime import date, datetime
-
-_schema_ready = False
-
-
-def ensure_schema(cur):
-    """migrations/012 + migrations/013 bilan bir xil DDL, idempotent."""
-    global _schema_ready
-    if _schema_ready:
-        return
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS article_metadata_syncs (
-            id                          SERIAL PRIMARY KEY,
-            article_id                  INTEGER      NOT NULL REFERENCES scientific_articles(id) ON DELETE CASCADE,
-            status                      VARCHAR(24)  NOT NULL DEFAULT 'checked',
-            checked_at                  TIMESTAMP    NOT NULL DEFAULT NOW(),
-            checked_by                  INTEGER,
-            provider_summary            JSONB,
-            diff_summary                JSONB,
-            change_count                INTEGER      NOT NULL DEFAULT 0,
-            safe_change_count           INTEGER      NOT NULL DEFAULT 0,
-            review_change_count         INTEGER      NOT NULL DEFAULT 0,
-            critical_change_count       INTEGER      NOT NULL DEFAULT 0,
-            article_updated_at_snapshot TIMESTAMP,
-            applied_at                  TIMESTAMP,
-            applied_by                  INTEGER,
-            applied_fields               JSONB,
-            actor_type                  VARCHAR(16)  NOT NULL DEFAULT 'admin',
-            dismissed_at                TIMESTAMP,
-            dismissed_by                INTEGER,
-            dismissed_reason            TEXT,
-            has_retraction_change       BOOLEAN      NOT NULL DEFAULT FALSE,
-            has_citation_change         BOOLEAN      NOT NULL DEFAULT FALSE,
-            has_author_change           BOOLEAN      NOT NULL DEFAULT FALSE,
-            has_provider_issue          BOOLEAN      NOT NULL DEFAULT FALSE,
-            created_at                  TIMESTAMP    NOT NULL DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_metadata_syncs_article "
-                "ON article_metadata_syncs (article_id, checked_at DESC)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_metadata_syncs_status "
-                "ON article_metadata_syncs (status)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_metadata_syncs_checked_by "
-                "ON article_metadata_syncs (checked_by)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_metadata_syncs_actor_type "
-                "ON article_metadata_syncs (actor_type)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_article_metadata_syncs_critical "
-                "ON article_metadata_syncs (checked_at DESC) "
-                "WHERE critical_change_count > 0")
-    _schema_ready = True
 
 
 def _dict_row(cur):

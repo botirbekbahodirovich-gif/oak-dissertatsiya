@@ -49,7 +49,6 @@ def enqueue_discovery_candidates(cur, admin_id, query, candidates, *,
     * `conflicted` — item darajasidagi `ON CONFLICT DO NOTHING` (§16, boshqa
       DOI allaqachon boshqa faol elementda) tutgan DOI'lar — 500 EMAS.
     """
-    persistence.ensure_schema(cur)
 
     new_candidates = [c for c in candidates if c.classification == NEW]
 

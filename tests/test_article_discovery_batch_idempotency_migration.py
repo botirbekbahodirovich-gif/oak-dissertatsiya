@@ -112,16 +112,6 @@ class PersistenceParityTests(unittest.TestCase):
         for keyword in ('DROP TABLE', 'DROP COLUMN', 'TRUNCATE'):
             self.assertNotIn(keyword, upper)
 
-    def test_ensure_schema_predicate_matches_migration(self):
-        def _predicate(code):
-            match = re.search(
-                r'discovery_request\s+ON\s+article_import_batches\s+\(source_request_id\)\s+'
-                r'WHERE\s+(.*?)\n', code, re.S)
-            self.assertIsNotNone(match, 'index topilmadi')
-            return re.sub(r'\s+', ' ', match.group(1)).strip().rstrip(';').strip().rstrip('"').strip()
-
-        self.assertEqual(_predicate(self.code), _predicate(self.migration_code))
-
 
 if __name__ == '__main__':
     unittest.main()

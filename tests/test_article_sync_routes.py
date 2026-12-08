@@ -31,7 +31,6 @@ def fake_sync_db(connection):
     # (`_metadata_rate_limited`), shuning uchun bu yerda ham o'chiriladi.
     with mock.patch('blueprints.articles.get_connection', return_value=connection), \
             mock.patch('data.get_connection', return_value=connection), \
-            mock.patch('services.article_sync.persistence._schema_ready', False), \
             mock.patch('blueprints.articles._metadata_rate_limited', return_value=False):
         yield
 

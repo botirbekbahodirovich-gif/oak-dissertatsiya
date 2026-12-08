@@ -127,9 +127,7 @@ def _ensure_account(role):
                 # Premium is decided by an unexpired entitlement only; the
                 # users.is_premium flag is no longer read. Keep the test
                 # account on a rolling monthly term.
-                from blueprints.payments import (_ensure_schema, grant_premium,
-                                                 premium_plan)
-                _ensure_schema(cur)
+                from blueprints.payments import grant_premium, premium_plan
                 if premium_plan(user_id, cur) is None:
                     grant_premium(cur, user_id, 'month')
         conn.commit()

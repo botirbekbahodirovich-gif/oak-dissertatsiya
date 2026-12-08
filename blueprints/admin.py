@@ -1781,8 +1781,6 @@ def admin_institutions_rename():
         return jsonify(ok=False, error="Saqlashda xatolik yuz berdi."), 500
 
 
-
-
 @admin_bp.route('/admin/institutions/identity/resolve', methods=['POST'])
 @login_required
 def admin_institution_identity_resolve():
@@ -2016,8 +2014,6 @@ def admin_institution_identity_merge():
     return redirect(url_for('admin.admin_institutions') + '#identity')
 
 
-
-
 @admin_bp.route('/admin/institutions/identity/undo/<int:event_id>', methods=['POST'])
 @login_required
 def admin_institution_identity_undo(event_id):
@@ -2136,11 +2132,6 @@ def admin_journals():
                 # paneli so'rovlari (blueprints/univer.py qo'shadi); ustunlar
                 # hali yo'q bazada so'rov yiqilmasligi uchun COALESCE emas,
                 # avval mavjudligini kafolatlaymiz.
-                try:
-                    from blueprints.univer import _ensure_schema as _ensure_univ
-                    _ensure_univ(cur)
-                except Exception:
-                    pass
                 cur.execute("""
                     SELECT j.id, j.name, j.indexing, j.country, j.is_active, j.is_predatory,
                            j.logo_url, j.oak_approved, j.scopus_indexed, j.wos_indexed,

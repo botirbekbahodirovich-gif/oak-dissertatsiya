@@ -38,7 +38,7 @@ from app import csrf
 
 dissertation_bp = Blueprint('dissertation', __name__)
 
-_schema_ready = False
+_data_synced = False
 
 
 @dissertation_bp.after_request
@@ -125,198 +125,19 @@ _last_save = {}
 _last_export = {}
 
 
-# ── schema (lazy, idempotent — migrations/add_dissertation_module.sql aksi) ──
+# ── data upkeep (schema lives in migrations/) ──────────────────────────────
+#
+# Jadvallar migrations/ da (000_runtime_schema_baseline.sql +
+# add_dissertation_module.sql). Worker boshiga bir marta faqat ma'lumot
+# tozalash ishlaydi: special bo'limlar va eski highlight spanlari.
 
-def _ensure_schema(cur):
-    global _schema_ready
-    if _schema_ready:
+def _sync_dissertation_data(cur):
+    global _data_synced
+    if _data_synced:
         return
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN DEFAULT FALSE")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS advisor_links (
-            id SERIAL PRIMARY KEY,
-            student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            advisor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            status VARCHAR(20) NOT NULL DEFAULT 'pending'
-                CHECK (status IN ('pending', 'accepted', 'declined', 'removed')),
-            invited_by INTEGER REFERENCES users(id),
-            invite_message TEXT,
-            created_at TIMESTAMP DEFAULT NOW(),
-            responded_at TIMESTAMP,
-            UNIQUE(student_id, advisor_id),
-            CHECK (student_id <> advisor_id)
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_advisor_links_student "
-                "ON advisor_links(student_id) WHERE status = 'accepted'")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_advisor_links_advisor "
-                "ON advisor_links(advisor_id) WHERE status = 'accepted'")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS diss_projects (
-            id SERIAL PRIMARY KEY,
-            owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            title VARCHAR(600) NOT NULL,
-            degree_type VARCHAR(30) DEFAULT 'phd'
-                CHECK (degree_type IN ('magistr', 'phd', 'dsc')),
-            specialty_code VARCHAR(30),
-            language VARCHAR(10) DEFAULT 'uz',
-            status VARCHAR(30) DEFAULT 'draft'
-                CHECK (status IN ('draft', 'in_review', 'revision', 'approved', 'archived')),
-            advisor_id INTEGER REFERENCES users(id),
-            last_submitted_at TIMESTAMP,
-            created_at TIMESTAMP DEFAULT NOW(),
-            updated_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_diss_projects_owner ON diss_projects(owner_id)")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_diss_projects_advisor ON diss_projects(advisor_id)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS dissertation_blocks (
-            id SERIAL PRIMARY KEY,
-            dissertation_id INTEGER NOT NULL REFERENCES diss_projects(id) ON DELETE CASCADE,
-            parent_id INTEGER REFERENCES dissertation_blocks(id) ON DELETE CASCADE,
-            title VARCHAR(500) NOT NULL,
-            numbering VARCHAR(50),
-            sort_order INTEGER NOT NULL DEFAULT 0,
-            depth INTEGER NOT NULL DEFAULT 0,
-            content TEXT DEFAULT '',
-            content_plain TEXT DEFAULT '',
-            word_count INTEGER DEFAULT 0,
-            review_status VARCHAR(30) DEFAULT 'not_reviewed'
-                CHECK (review_status IN ('not_reviewed', 'deficiencies', 'task_assigned', 'approved')),
-            review_status_by INTEGER REFERENCES users(id),
-            review_status_at TIMESTAMP,
-            is_locked_by INTEGER REFERENCES users(id),
-            locked_at TIMESTAMP,
-            created_at TIMESTAMP DEFAULT NOW(),
-            updated_at TIMESTAMP DEFAULT NOW(),
-            CHECK (depth >= 0 AND depth <= 3)
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_blocks_dissertation "
-                "ON dissertation_blocks(dissertation_id, parent_id, sort_order)")
-    # block_type: 'special' bo'limlar (Kirish, Xulosa, Adabiyotlar...) RAQAMLANMAYDI
-    cur.execute("ALTER TABLE dissertation_blocks "
-                "ADD COLUMN IF NOT EXISTS block_type VARCHAR(20) DEFAULT 'chapter'")
-    # word_target: bo'lim uchun so'z maqsadi (Akademik Reja integratsiyasi —
-    # blueprints/roadmap.py; wizard OAK skeletida to'ldiradi, muharrir ko'rsatadi)
-    cur.execute("ALTER TABLE dissertation_blocks "
-                "ADD COLUMN IF NOT EXISTS word_target INTEGER")
-    cur.execute("""
-        DO $$ BEGIN
-          IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                         WHERE conname = 'dissertation_blocks_block_type_chk') THEN
-            ALTER TABLE dissertation_blocks
-              ADD CONSTRAINT dissertation_blocks_block_type_chk
-              CHECK (block_type IN ('chapter', 'special'));
-          END IF;
-        END $$;""")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS block_versions (
-            id SERIAL PRIMARY KEY,
-            block_id INTEGER NOT NULL REFERENCES dissertation_blocks(id) ON DELETE CASCADE,
-            content TEXT NOT NULL,
-            word_count INTEGER DEFAULT 0,
-            saved_by INTEGER REFERENCES users(id),
-            save_type VARCHAR(20) DEFAULT 'manual'
-                CHECK (save_type IN ('manual', 'autosave', 'pre_restore')),
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_block_versions_block "
-                "ON block_versions(block_id, created_at DESC)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS block_annotations (
-            id SERIAL PRIMARY KEY,
-            block_id INTEGER NOT NULL REFERENCES dissertation_blocks(id) ON DELETE CASCADE,
-            author_id INTEGER NOT NULL REFERENCES users(id),
-            annotation_type VARCHAR(20) DEFAULT 'comment'
-                CHECK (annotation_type IN ('comment', 'correction', 'task')),
-            anchor_text TEXT NOT NULL,
-            anchor_prefix VARCHAR(100),
-            anchor_suffix VARCHAR(100),
-            anchor_offset INTEGER,
-            body TEXT NOT NULL,
-            status VARCHAR(20) DEFAULT 'open'
-                CHECK (status IN ('open', 'resolved', 'orphaned')),
-            resolved_by INTEGER REFERENCES users(id),
-            resolved_at TIMESTAMP,
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_annotations_block "
-                "ON block_annotations(block_id, status)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS annotation_replies (
-            id SERIAL PRIMARY KEY,
-            annotation_id INTEGER NOT NULL REFERENCES block_annotations(id) ON DELETE CASCADE,
-            author_id INTEGER NOT NULL REFERENCES users(id),
-            body TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_annotation_replies "
-                "ON annotation_replies(annotation_id)")
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS diss_notifications (
-            id SERIAL PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            event_type VARCHAR(40) NOT NULL,
-            dissertation_id INTEGER REFERENCES diss_projects(id) ON DELETE CASCADE,
-            block_id INTEGER REFERENCES dissertation_blocks(id) ON DELETE CASCADE,
-            actor_id INTEGER REFERENCES users(id),
-            payload JSONB DEFAULT '{}',
-            is_read BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_diss_notif_user "
-                "ON diss_notifications(user_id, is_read, created_at DESC)")
-    # AI copilot placeholder — v1 da ishlatilmaydi, v2 shu jadvalga ulanadi.
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS ai_review_requests (
-            id SERIAL PRIMARY KEY,
-            block_id INTEGER REFERENCES dissertation_blocks(id) ON DELETE CASCADE,
-            user_id INTEGER REFERENCES users(id),
-            request_type VARCHAR(30),
-            status VARCHAR(20) DEFAULT 'pending',
-            result JSONB,
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    # havola orqali taklif (advisor / student / collaborator) — bir martalik token
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS advisor_invite_tokens (
-            id SERIAL PRIMARY KEY,
-            token VARCHAR(64) UNIQUE NOT NULL,
-            created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            role VARCHAR(15) NOT NULL DEFAULT 'advisor'
-                CHECK (role IN ('advisor', 'student', 'collaborator')),
-            dissertation_id INTEGER REFERENCES diss_projects(id) ON DELETE CASCADE,
-            can_comment BOOLEAN DEFAULT TRUE,
-            can_edit BOOLEAN DEFAULT FALSE,
-            can_review_status BOOLEAN DEFAULT FALSE,
-            expires_at TIMESTAMP DEFAULT (NOW() + INTERVAL '7 days'),
-            used_by INTEGER REFERENCES users(id),
-            used_at TIMESTAMP,
-            created_at TIMESTAMP DEFAULT NOW()
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_invite_tokens_token "
-                "ON advisor_invite_tokens(token)")
-    # qo'shimcha hamkorlar (loyihaga max 3) — granular ruxsatlar bilan
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS diss_collaborators (
-            id SERIAL PRIMARY KEY,
-            dissertation_id INTEGER NOT NULL REFERENCES diss_projects(id) ON DELETE CASCADE,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            invited_by INTEGER REFERENCES users(id),
-            status VARCHAR(20) DEFAULT 'pending'
-                CHECK (status IN ('pending', 'accepted', 'declined', 'removed')),
-            can_comment BOOLEAN DEFAULT TRUE,
-            can_edit BOOLEAN DEFAULT FALSE,
-            can_review_status BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT NOW(),
-            UNIQUE(dissertation_id, user_id)
-        )""")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_diss_collab_user "
-                "ON diss_collaborators(user_id) WHERE status = 'accepted'")
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_diss_collab_diss "
-                "ON diss_collaborators(dissertation_id)")
     _migrate_block_types(cur)
     _repair_highlight_pollution(cur)
-    _schema_ready = True
+    _data_synced = True
 
 
 def _repair_highlight_pollution(cur):
@@ -728,7 +549,7 @@ def advisor_invite():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("SELECT id, username FROM users "
                         "WHERE LOWER(username) = LOWER(%s) OR LOWER(email) = LOWER(%s)",
                         (ident, ident))
@@ -788,7 +609,7 @@ def advisor_respond():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("""
                 SELECT student_id, advisor_id, invited_by, status
                 FROM advisor_links WHERE id = %s
@@ -831,7 +652,7 @@ def advisor_my_links():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("""
                 SELECT l.id, l.student_id, l.advisor_id, l.status, l.invited_by,
                        l.invite_message, l.created_at,
@@ -864,7 +685,7 @@ def advisor_remove(link_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("SELECT student_id, advisor_id FROM advisor_links WHERE id = %s",
                         (link_id,))
             link = cur.fetchone()
@@ -897,7 +718,7 @@ def advisor_invite_link():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("""INSERT INTO advisor_invite_tokens (token, created_by, role)
                            VALUES (%s, %s, %s)""", (token, current_user.id, role))
         conn.commit()
@@ -919,7 +740,7 @@ def invite_landing(token):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("""
                 SELECT t.created_by, t.role, t.dissertation_id, t.expires_at,
                        t.used_by, u.username
@@ -952,7 +773,7 @@ def invite_respond(token):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("""
                 SELECT id, created_by, role, dissertation_id, expires_at, used_by,
                        can_comment, can_edit, can_review_status
@@ -1012,7 +833,7 @@ def collaborator_list(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_dissertation_or_403(cur, id, allow_advisor=False)   # faqat ega
             cur.execute("""
                 SELECT c.id, c.user_id, u.username, c.status,
@@ -1043,7 +864,7 @@ def collaborator_invite(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             p, role = get_dissertation_or_403(cur, id, allow_advisor=False)  # faqat ega
             cur.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(%s) "
                         "OR LOWER(email) = LOWER(%s)", (ident, ident))
@@ -1101,7 +922,7 @@ def collaborator_invite_link(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_dissertation_or_403(cur, id, allow_advisor=False)   # faqat ega
             if _collab_count(cur, id) >= MAX_COLLABORATORS:
                 return jsonify({'success': False,
@@ -1125,7 +946,7 @@ def collaborator_permissions(cid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("SELECT dissertation_id FROM diss_collaborators WHERE id = %s", (cid,))
             r = cur.fetchone()
             if not r:
@@ -1153,7 +974,7 @@ def collaborator_remove(cid):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("SELECT dissertation_id FROM diss_collaborators WHERE id = %s", (cid,))
             r = cur.fetchone()
             if not r:
@@ -1180,7 +1001,7 @@ def collaborator_respond():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("""SELECT dissertation_id, user_id, status
                            FROM diss_collaborators WHERE id = %s FOR UPDATE""", (collab_id,))
             r = cur.fetchone()
@@ -1230,7 +1051,7 @@ def workspace_list():
     mine, students_work, pending_invites, collab_projects = [], {}, [], []
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             # mening loyihalarim + progress (1 so'rov)
             cur.execute(f"""
                 SELECT {_project_cols('d')},
@@ -1327,7 +1148,7 @@ def project_create():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             from blueprints.payments import user_has_premium
             if not user_has_premium(current_user.id, cur):
                 cur.execute("SELECT COUNT(*) FROM diss_projects "
@@ -1376,7 +1197,7 @@ def project_update(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             p, role = get_dissertation_or_403(cur, id, allow_advisor=False)
             title = (data.get('title') or p['title']).strip()[:600]
             degree = data.get('degree_type') if data.get('degree_type') in DEGREE_LABELS else p['degree_type']
@@ -1402,7 +1223,7 @@ def project_assign_advisor(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_dissertation_or_403(cur, id, allow_advisor=False)
             cur.execute("""
                 SELECT 1 FROM advisor_links
@@ -1425,7 +1246,7 @@ def project_archive(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_dissertation_or_403(cur, id, allow_advisor=False)
             cur.execute("UPDATE diss_projects SET status = 'archived', updated_at = NOW() "
                         "WHERE id = %s", (id,))
@@ -1443,7 +1264,7 @@ def blocks_tree(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_dissertation_or_403(cur, id)
             tree = _fetch_tree(cur, id)
         conn.commit()
@@ -1463,7 +1284,7 @@ def block_create(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_dissertation_or_403(cur, id, allow_advisor=False)
             depth = 0
             if parent_id:
@@ -1510,7 +1331,7 @@ def block_rename(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, role = get_block_or_403(cur, block_id, allow_advisor=False)
             # "Raqamlanmasin" toggle'i berilgan bo'lsa — undan; aks holda sarlavhadan
             # avto-aniqlash (masalan "I bob" → "Xulosa" special bo'ladi).
@@ -1533,7 +1354,7 @@ def block_delete(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, role = get_block_or_403(cur, block_id, allow_advisor=False)
             cur.execute("DELETE FROM dissertation_blocks WHERE id = %s", (block_id,))
             _recompute_numbering(cur, project['id'])
@@ -1561,7 +1382,7 @@ def block_reorder(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, role = get_block_or_403(cur, block_id, allow_advisor=False)
             new_depth = 0
             if new_parent:
@@ -1634,7 +1455,7 @@ def workspace_first(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_dissertation_or_403(cur, id)
             cur.execute("""
                 SELECT id FROM dissertation_blocks
@@ -1657,7 +1478,7 @@ def editor_page(id, block_id):
     defense_days_left = None
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, caps = get_block_access(cur, block_id)
             if block['dissertation_id'] != id:
                 abort(404)
@@ -1712,7 +1533,7 @@ def block_save(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, caps = get_block_access(cur, block_id)
             if not caps['can_edit']:          # ega yoki can_edit hamkor
                 abort(403)
@@ -1771,7 +1592,7 @@ def block_lock(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, caps = get_block_access(cur, block_id)
             if not caps['can_edit']:
                 abort(403)
@@ -1794,7 +1615,7 @@ def block_unlock(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute("""
                 UPDATE dissertation_blocks SET is_locked_by = NULL, locked_at = NULL
                 WHERE id = %s AND is_locked_by = %s
@@ -1814,7 +1635,7 @@ def versions_list(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_block_or_403(cur, block_id)
             cur.execute("""
                 SELECT v.id, v.created_at, v.save_type, v.word_count, u.username
@@ -1837,7 +1658,7 @@ def version_content(block_id, version_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_block_or_403(cur, block_id)
             cur.execute("SELECT content, word_count, created_at FROM block_versions "
                         "WHERE id = %s AND block_id = %s", (version_id, block_id))
@@ -1857,7 +1678,7 @@ def version_restore(block_id, version_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, caps = get_block_access(cur, block_id)
             if not caps['can_edit']:
                 abort(403)
@@ -1914,7 +1735,7 @@ def block_upload_image(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, caps = get_block_access(cur, block_id)
             if not caps['can_edit']:
                 abort(403)
@@ -1938,7 +1759,7 @@ def annotations_list(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             get_block_or_403(cur, block_id)
             cur.execute("""
                 SELECT a.id, a.annotation_type, a.anchor_text, a.anchor_offset,
@@ -1995,7 +1816,7 @@ def annotation_create(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, caps = get_block_access(cur, block_id)
             if not caps['can_comment']:
                 abort(403)
@@ -2048,7 +1869,7 @@ def annotation_reply(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             ann, project, caps = _get_annotation_or_403(cur, id)
             if not caps['can_comment']:
                 abort(403)
@@ -2069,7 +1890,7 @@ def annotation_resolve(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             ann, project, caps = _get_annotation_or_403(cur, id)
             if not caps['can_comment']:
                 abort(403)
@@ -2093,7 +1914,7 @@ def annotation_reopen(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             ann, project, caps = _get_annotation_or_403(cur, id)
             if not caps['can_review_status']:      # rahbar yoki holat-huquqli hamkor
                 abort(403)
@@ -2111,7 +1932,7 @@ def annotation_delete(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             ann, project, caps = _get_annotation_or_403(cur, id)
             if ann['author_id'] != current_user.id:
                 abort(403)
@@ -2136,7 +1957,7 @@ def block_review_status(block_id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             block, project, caps = get_block_access(cur, block_id)
             if not caps['can_review_status']:     # rahbar yoki holat-huquqli hamkor
                 abort(403)
@@ -2160,7 +1981,7 @@ def submit_for_review(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             p, role = get_dissertation_or_403(cur, id, allow_advisor=False)
             if not p['advisor_id']:
                 return jsonify({'success': False,
@@ -2186,7 +2007,7 @@ def finish_review(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             p, role = get_dissertation_or_403(cur, id)
             if role != 'advisor':
                 abort(403)
@@ -2229,7 +2050,7 @@ def diss_notifications():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             cur.execute(f"""
                 SELECT id, event_type, dissertation_id, block_id, payload,
                        is_read, created_at
@@ -2254,7 +2075,7 @@ def diss_notifications_mark_read():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             if data.get('all'):
                 cur.execute("UPDATE diss_notifications SET is_read = TRUE "
                             "WHERE user_id = %s AND is_read = FALSE", (current_user.id,))
@@ -2302,7 +2123,7 @@ def preview_page(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             p, role = get_dissertation_or_403(cur, id)
             blocks = _ordered_blocks(cur, id)
             owner = _usernames(cur, [p['owner_id']]).get(p['owner_id'], '')
@@ -2326,7 +2147,7 @@ def export_docx(id):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            _ensure_schema(cur)
+            _sync_dissertation_data(cur)
             p, role = get_dissertation_or_403(cur, id)
             blocks = _ordered_blocks(cur, id)
             owner = _usernames(cur, [p['owner_id']]).get(p['owner_id'], '')
