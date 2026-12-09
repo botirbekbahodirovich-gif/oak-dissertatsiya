@@ -243,6 +243,116 @@ ADMIN_SERVICES: tuple[NavItem, ...] = (
             description="Tashqi manbalarda topilgan o'zgarishlarni ko'rib chiqish"),
 )
 
+@dataclass(frozen=True)
+class AdminServiceGroup:
+    """Admin hub'dagi bitta xizmat kartasi.
+
+    `key` — services/admin_hub_metrics.py dagi ko'rsatkich funksiyasi kaliti.
+    `links` — tezkor havolalar; faqat mavjud route'lar. Admin sahifasi
+    bo'lmagan xizmatlar (rahbar katalogi, AI tahlil, konstruktor, kafedra)
+    ommaviy sahifasiga olib boradi.
+    """
+
+    key: str
+    title: str
+    icon: str
+    description: str
+    links: tuple[NavItem, ...] = ()
+
+
+def _svc(href: str) -> NavItem:
+    """ADMIN_SERVICES dagi bandni href bo'yicha qaytaradi (ikki joyda yozilmasin)."""
+    for item in ADMIN_SERVICES:
+        if item.href == href:
+            return item
+    raise KeyError(href)
+
+
+# Admin hub'ning 13 kartasi: 11 xizmat + Premium + Kontent. ADMIN_SERVICES dagi
+# har bir band kamida bitta guruhda turadi (testda tekshiriladi).
+ADMIN_SERVICE_GROUPS: tuple[AdminServiceGroup, ...] = (
+    AdminServiceGroup(
+        "dissertations", "Dissertatsiyalar bazasi", "bi-database",
+        "OAK e'lonlari, import sifati va dublikatlar",
+        (NavItem("Ma'lumot sifati", "/admin/data-quality", icon="bi-clipboard-data"),
+         NavItem("OAK importi navbati", "/admin/data-quality/oak-ingest", icon="bi-inbox"),
+         NavItem("Dublikatlar", "/admin/data-quality/duplicates", icon="bi-files"),
+         NavItem("Bazani ochish", "/dissertatsiyalar", icon="bi-box-arrow-up-right")),
+    ),
+    AdminServiceGroup(
+        "profiles", "Olim profillari", "bi-person-badge",
+        "Kabinet orqali biriktirilgan profillar",
+        (NavItem("Profil nomlari", "/admin/usernames", icon="bi-at"),
+         NavItem("Olimlar katalogi", "/olimlar", icon="bi-box-arrow-up-right")),
+    ),
+    AdminServiceGroup(
+        "advisors", "Ilmiy rahbar va kengashlar", "bi-diagram-3",
+        "Dissertatsiyalardan yig'iladigan katalog",
+        (NavItem("Rahbar topish", "/rahbar-topish", icon="bi-box-arrow-up-right"),
+         NavItem("Ilmiy kengashlar", "/councils", icon="bi-box-arrow-up-right"),
+         _svc("/admin/institutions")),
+    ),
+    AdminServiceGroup(
+        "ai_topics", "AI mavzu tahlili", "bi-stars",
+        "Mavzu o'xshashligi va AI so'rovlari",
+        (NavItem("Tahlil sahifasi", "/tahlil", icon="bi-box-arrow-up-right"),),
+    ),
+    AdminServiceGroup(
+        "articles", "Xalqaro maqolalar", "bi-globe2",
+        "OpenAlex/Crossref importi va metadata nazorati",
+        (_svc("/admin/articles"), _svc("/admin/articles/import"),
+         _svc("/admin/articles/discovery"), _svc("/admin/articles/metadata-sync"),
+         _svc("/admin/scientific-fields")),
+    ),
+    AdminServiceGroup(
+        "journals", "Jurnallar va tekshiruv", "bi-journals",
+        "Jurnallar bazasi va qaroqchi jurnallar",
+        (_svc("/admin/journals"),
+         NavItem("Jurnal tekshiruvi", "/jurnal-tekshirish", icon="bi-box-arrow-up-right")),
+    ),
+    AdminServiceGroup(
+        "opportunities", "Grant, konferensiya, muddat", "bi-calendar-event",
+        "Imkoniyatlar va smart eslatmalar",
+        (_svc("/admin/grants"), _svc("/admin/conferences"), _svc("/admin/reminders")),
+    ),
+    AdminServiceGroup(
+        "builder", "Dissertatsiya konstruktori", "bi-tools",
+        "Foydalanuvchi loyihalari",
+        (NavItem("Konstruktor", "/workspace", icon="bi-box-arrow-up-right"),),
+    ),
+    AdminServiceGroup(
+        "kafedra", "Kafedra hujjatlari", "bi-file-earmark-word",
+        "AI bilan yaratiladigan hujjatlar",
+        (NavItem("Generator", "/kafedra/", icon="bi-box-arrow-up-right"),),
+    ),
+    AdminServiceGroup(
+        "analytics", "Tahlil va statistika", "bi-graph-up-arrow",
+        "Tashriflar, qidiruvlar va manbalar",
+        (NavItem("Tashriflar jadvali", "/admin/analytics#ah-visits", icon="bi-table"),
+         _svc("/admin/acquisition"),
+         NavItem("Ommaviy statistika", "/stats", icon="bi-box-arrow-up-right")),
+    ),
+    AdminServiceGroup(
+        "courses", "Kurslar va bildirishnomalar", "bi-megaphone",
+        "Kurslarga talab va e'lon bannerlari",
+        (_svc("/admin/courses"),
+         NavItem("Banner yuborish", "/admin/analytics#ah-broadcast", icon="bi-broadcast")),
+    ),
+    AdminServiceGroup(
+        "premium", "Premium obunalar", "bi-star",
+        "Obunalar va ATMOS to'lovlari",
+        (_svc("/admin/payments"),
+         NavItem("Premium sahifasi", "/premium", icon="bi-box-arrow-up-right")),
+    ),
+    AdminServiceGroup(
+        "content", "Kontent va tashkilotlar", "bi-collection",
+        "Yangiliklar, blog, universitetlar va boshqalar",
+        (_svc("/admin/yangiliklar"), _svc("/admin/blog"), _svc("/admin/vacancies"),
+         _svc("/admin/universities"), _svc("/admin/universities/licenses"),
+         _svc("/admin/survey"), _svc("/admin/reyting"), _svc("/admin/data-quality")),
+    ),
+)
+
 # Avatar dropdown'idagi qisqa admin bloki. To'liq ro'yxat admin panelida.
 ADMIN_MENU: tuple[NavItem, ...] = (
     ADMIN_HUB,
@@ -337,6 +447,7 @@ def navigation_context() -> dict:
         "account_menu": ACCOUNT_MENU,
         "admin_menu": ADMIN_MENU,
         "admin_services": ADMIN_SERVICES,
+        "admin_service_groups": ADMIN_SERVICE_GROUPS,
         "admin_hub": ADMIN_HUB,
         "header_icon_items": HEADER_ICON_ITEMS,
         "univer_item": UNIVER_ITEM,

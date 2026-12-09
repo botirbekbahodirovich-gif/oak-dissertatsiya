@@ -279,7 +279,11 @@ def admin_analytics():
     finally:
         conn.close()
 
-    return render_template('admin_analytics.html',
+    # Admin hub kartalari (keshlangan; xatoda kartalar "xato" holatini oladi).
+    from services.admin_hub_metrics import get_hub_metrics
+    hub = get_hub_metrics(refresh=request.args.get('refresh') == '1')
+
+    return render_template('admin_analytics.html', hub=hub,
         today_visits=today_visits, today_unique=today_unique, online_now=online_now,
         recent=recent, weekly=weekly,
         registered_visitors=registered_visitors, guest_visitors=guest_visitors,
