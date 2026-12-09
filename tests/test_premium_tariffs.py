@@ -486,6 +486,9 @@ class PremiumPageTests(_PaymentsCase):
             html = self._html()
         self.assertIn('href="https://t.me/olimlaruz_admin"', html)
         self.assertIn("Telegram orqali to'lash", html)
+        # with a way to pay there is no "coming soon" note on the page
+        self.assertNotIn("tez orada ulanadi", html)
+        self.assertNotIn("ulanish jarayonida", html)
 
     def test_contact_link_must_be_https(self):
         for bad in ("javascript:alert(1)", "http://t.me/x", "t.me/x"):

@@ -137,12 +137,13 @@
       : '<a class="pw-btn prem" href="/premium"><i class="bi bi-star-fill" aria-hidden="true"></i>&nbsp;' +
           (cfg.from_price ? 'Premium — haftasiga ' + fmt(cfg.from_price) + ' so\'mdan'
                           : 'Premium tariflari') + '</a>';
+    // With a contact link the purchase goes through Telegram, so that is the
+    // action; the "coming soon" note is shown only when there is no way to pay.
     var offlineHtml = canPay ? ''
-      : '<p class="pw-note">Onlayn to\'lov tez orada ulanadi.</p>' +
-        (contact
+      : (contact
           ? '<a class="pw-btn once" href="' + esc(contact) + '" target="_blank" rel="noopener noreferrer">' +
               '<i class="bi bi-telegram" aria-hidden="true"></i>&nbsp;Telegram orqali to\'lash</a>'
-          : '');
+          : '<p class="pw-note">Onlayn to\'lov tez orada ulanadi.</p>');
     overlay = document.createElement('div');
     overlay.className = 'pw-overlay';
     overlay.innerHTML =
