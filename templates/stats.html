@@ -73,9 +73,39 @@
 </div>
 <div class="row g-3 mb-3">
   <div class="col-12">
+    {% set gy_years = gender_by_year|dictsort %}
+    {% set gy_last = gy_years[-1][0] if gy_years else '' %}
+    {% set gy_prelim = gy_last and gender_last_date and gender_last_date[-4:] == gy_last %}
     <div class="chart-card">
-      <div class="chart-title"><i class="bi bi-graph-up-arrow"></i>Yillar bo'yicha jins taqsimoti</div>
-      <div class="chart-container" style="height:300px;"><canvas id="chart-gender-year"></canvas></div>
+      <div class="chart-title" id="gender-year-title"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i>Yillar bo'yicha himoya e'lonlari — jins bo'yicha</div>
+      <div class="chart-container" style="height:300px;"><canvas id="chart-gender-year" role="img" aria-labelledby="gender-year-title" aria-describedby="gender-year-notes"></canvas></div>
+      <div id="gender-year-notes">
+        <p class="ol-chart__note">Manba: oak.uz dagi himoya e'lonlari, e'lon sanasi bo'yicha; har bir e'lon alohida sanaladi.{% if gender_updated_at %} Yangilangan: {{ gender_updated_at }}.{% endif %}</p>
+        <p class="ol-chart__note">Jins ism-sharif bo'yicha taxminiy aniqlanadi (otasining ismi, familiya qo'shimchasi). Aniqlab bo'lmaganlari alohida — «Aniqlanmagan» ustunida.</p>
+        {% if transition_years and gy_years and gy_years[0][0] <= transition_years[-1] %}
+        <p class="ol-chart__note">{{ transition_years[0] }}–{{ transition_years[-1] }} — o'tish davri: bir bosqichli doktorlikdan PhD/DSc tizimiga o'tish yillari, ustunlari och rangda.</p>
+        {% endif %}
+        {% if gy_prelim %}
+        <p class="ol-chart__note" id="gender-year-prelim">{{ gy_last }}* — dastlabki ma'lumot: yil yakunlanmagan, oxirgi e'lon {{ gender_last_date }}.</p>
+        {% endif %}
+      </div>
+      {% if gy_years %}
+      <details class="mt-2">
+        <summary class="ol-chart__note">Jadval ko'rinishida</summary>
+        <div class="ol-table-wrap mt-2">
+          <table class="ol-table">
+            <thead><tr><th scope="col">Yil</th><th scope="col">Erkak</th><th scope="col">Ayol</th><th scope="col">Aniqlanmagan</th><th scope="col">Jami e'lon</th></tr></thead>
+            <tbody>
+              {% for y, v in gy_years %}
+              <tr><th scope="row">{{ y }}{% if gy_prelim and y == gy_last %}*{% endif %}{% if y in transition_years %} (o'tish davri){% endif %}</th>
+                <td>{{ v.male or 0 }}</td><td>{{ v.female or 0 }}</td><td>{{ v.unknown or 0 }}</td>
+                <td>{{ (v.male or 0) + (v.female or 0) + (v.unknown or 0) }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {% endif %}
     </div>
   </div>
 </div>
@@ -266,7 +296,11 @@
   });
 
   // ── Gender statistics (server-injected, cached) ──
-  var GENDER = {{ {'stats': gender_stats, 'degree': gender_by_degree, 'year': gender_by_year} | tojson }};
+  {% set gy_years_js = gender_by_year|dictsort %}
+  {% set gy_last_js = gy_years_js[-1][0] if gy_years_js else '' %}
+  var GENDER = {{ {'stats': gender_stats, 'degree': gender_by_degree, 'year': gender_by_year,
+                   'transition': transition_years|list,
+                   'prelim': gy_last_js if (gy_last_js and gender_last_date and gender_last_date[-4:] == gy_last_js) else ''} | tojson }};
   (function renderGender() {
     var gs = GENDER.stats || { male: 0, female: 0, unknown: 0 };
     var total = (gs.male || 0) + (gs.female || 0) + (gs.unknown || 0);
@@ -303,18 +337,44 @@
       bar('PhD', dg.phd_male || 0, dg.phd_female || 0) +
       bar('DSc', dg.dsc_male || 0, dg.dsc_female || 0);
 
-    // year stacked bar
+    // year stacked bar: male / female / unknown. Transition years are drawn
+    // lighter and the preliminary last year gets a "*"; the notes under the
+    // chart and the tooltip say the same in words.
     var yr = GENDER.year || {};
     var years = Object.keys(yr).sort();
+    var TRANSITION = GENDER.transition || [];
+    var PRELIM = GENDER.prelim || '';
+    function isTransition(y) { return TRANSITION.indexOf(y) !== -1; }
+    function fill(color, y) { return OlimlarCharts.alpha(color, isTransition(y) ? 0.35 : 0.8); }
+    function series(label, key, color) {
+      return { label: label, data: years.map(function (y) { return yr[y][key] || 0; }),
+               backgroundColor: years.map(function (y) { return fill(color, y); }), borderRadius: 4,
+               legendColor: OlimlarCharts.alpha(color, 0.8) };
+    }
+    // The legend would take the first bar's (lighter, transition-year) colour.
+    function legendLabels(chart) {
+      var items = Chart.defaults.plugins.legend.labels.generateLabels(chart);
+      items.forEach(function (it) {
+        var c = chart.data.datasets[it.datasetIndex].legendColor;
+        it.fillStyle = c; it.strokeStyle = c;
+      });
+      return items;
+    }
     if (years.length) {
       new Chart(document.getElementById('chart-gender-year'), {
         type: 'bar',
-        data: { labels: years, datasets: [
-          { label: 'Erkak', data: years.map(y => yr[y].male || 0), backgroundColor: (OlimlarCharts.tokens.series1 + 'cc'), borderRadius: 4 },
-          { label: 'Ayol', data: years.map(y => yr[y].female || 0), backgroundColor: (OlimlarCharts.tokens.series3 + 'cc'), borderRadius: 4 }
+        data: { labels: years.map(function (y) { return y === PRELIM ? y + '*' : y; }), datasets: [
+          series('Erkak', 'male', CT.series1),
+          series('Ayol', 'female', CT.series3),
+          series('Aniqlanmagan', 'unknown', CT.textMuted)
         ] },
         options: { responsive: true, maintainAspectRatio: false,
-          plugins: { legend: { position: 'bottom', labels: { color: CT.textSecondary, boxWidth: 12, padding: 14 } }, tooltip: { ...TOOLTIP_STYLE } },
+          plugins: { legend: { position: 'bottom', labels: { color: CT.textSecondary, boxWidth: 12, padding: 14, generateLabels: legendLabels } },
+            tooltip: { ...TOOLTIP_STYLE, callbacks: { footer: function (items) {
+              var y = years[items[0].dataIndex];
+              if (y === PRELIM) return 'Dastlabki ma’lumot: yil yakunlanmagan';
+              return isTransition(y) ? 'O‘tish davri' : '';
+            } } } },
           scales: { x: { stacked: true, grid: { display: false }, ticks: { color: CT.textSecondary, font: { size: 11 } } },
             y: { stacked: true, grid: { color: CT.border }, ticks: { color: CT.textSecondary, font: { size: 11 } }, beginAtZero: true } } }
       });

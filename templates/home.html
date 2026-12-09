@@ -28,7 +28,8 @@
   </div>
   {% if hstats.values()|sum > 0 %}
   <div class="ol-overview" aria-label="Platforma koʻrsatkichlari">
-    {% for key,label,href in [('researchers','Turli muallif ismlari','/olimlar'),('dissertations','Dissertatsiya yozuvlari','/dissertatsiyalar'),('universities','Bog‘langan muassasalar','/universities'),('grants','Grantlar','/grants')] %}
+    {% for key,label,href in [('researchers','Turli muallif ismlari','/olimlar'),('dissertations','Dissertatsiya yozuvlari','/dissertatsiyalar'),('universities','Bog‘langan muassasalar','/universities'),('grants','Grantlar','/grants')] if hstats.get(key, 0) %}
+    {# A zero tile (e.g. no institutions linked yet) reads as "the site has none", so it is left out. #}
     <a href="{{ href }}"><strong>{{ '{:,}'.format(hstats.get(key, 0)).replace(',', ' ') }}</strong><span>{{ label }} <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></a>
     {% endfor %}
   </div>
