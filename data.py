@@ -144,11 +144,26 @@ def get_connection():
     return psycopg2.connect(get_normalized_db_url(), **_CONNECT_KWARGS)
 
 
+_SUPERVISOR_COUNTS_LOCAL = {'at': 0.0, 'value': None}
+_SUPERVISOR_COUNTS_LOCAL_TTL = 60  # seconds
+
+
 def get_supervisor_counts() -> dict:
-    """Returns {trimmed_name: count} for all supervisors. Cached 15 min."""
+    """Returns {trimmed_name: count} for all supervisors. Cached 15 min.
+
+    normalize_row() calls this once per row, so /analytics-data (all ~38k
+    dissertations) used to read and unpickle the ~19k-entry dict from the
+    FileSystemCache 38k times and never finished within gunicorn's timeout —
+    the home page charts stayed on "yuklanmoqda". A short in-process copy in
+    front of the shared cache makes repeated calls free."""
+    import time as _time
+    local = _SUPERVISOR_COUNTS_LOCAL
+    if local['value'] is not None and _time.monotonic() - local['at'] < _SUPERVISOR_COUNTS_LOCAL_TTL:
+        return local['value']
     key = 'supervisor_counts'
     cached = cache.get(key)
     if cached is not None:
+        local['value'], local['at'] = cached, _time.monotonic()
         return cached
     try:
         conn = get_connection()
@@ -166,6 +181,7 @@ def get_supervisor_counts() -> dict:
     except Exception:
         result = {}
     cache.set(key, result, timeout=900)
+    local['value'], local['at'] = result, _time.monotonic()
     return result
 
 

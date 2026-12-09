@@ -282,7 +282,7 @@ class PaymentsOffTests(PremiumDbCase):
     def test_premium_page_shows_notice_not_buttons(self):
         with patch.object(self.payments, "PREMIUM_CONTACT_URL", "https://t.me/olimlaruz_admin"):
             html = self.client.get("/premium").get_data(as_text=True)
-        self.assertIn("Onlayn to'lov tez orada ulanadi", html)
+        self.assertNotIn("tez orada ulanadi", html)
         self.assertIn('href="https://t.me/olimlaruz_admin"', html)
         self.assertNotIn("data-product=", html)
 

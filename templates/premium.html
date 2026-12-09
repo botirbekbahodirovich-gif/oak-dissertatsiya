@@ -92,11 +92,15 @@
           <button type="button" class="ol-btn {{ 'ol-btn--primary' if c.key == 'year' else 'ol-btn--secondary' }} ol-btn--block"
                   data-product="{{ c.product }}">{{ c.label }} tarifni olish</button>
           {% else %}
-          <p class="pr-offline">Onlayn to'lov tez orada ulanadi</p>
           {% if premium_ui.contact_url %}
-          <a class="ol-btn ol-btn--secondary ol-btn--block" href="{{ premium_ui.contact_url }}"
+          {# Card payments are not connected yet: the purchase goes through the
+             team on Telegram, so that is the action, not a "coming soon" note. #}
+          <a class="ol-btn {{ 'ol-btn--primary' if c.key == 'year' else 'ol-btn--secondary' }} ol-btn--block"
+             href="{{ premium_ui.contact_url }}"
              target="_blank" rel="noopener noreferrer"><i class="bi bi-telegram" aria-hidden="true"></i>
              Telegram orqali to'lash</a>
+          {% else %}
+          <p class="pr-offline">Onlayn to'lov tez orada ulanadi</p>
           {% endif %}
           {% endif %}
         </div>
@@ -156,6 +160,10 @@
       {% if can_pay %}
       <button type="button" class="ol-btn ol-btn--secondary"
               data-product="{{ 'topic_analysis_1_premium' if is_premium else 'topic_analysis_1' }}">Sotib olish</button>
+      {% elif premium_ui.contact_url %}
+      <a class="ol-btn ol-btn--secondary" href="{{ premium_ui.contact_url }}"
+         target="_blank" rel="noopener noreferrer"><i class="bi bi-telegram" aria-hidden="true"></i>
+         Telegram orqali to'lash</a>
       {% else %}
       <span class="pr-offline">Onlayn to'lov tez orada ulanadi</span>
       {% endif %}
@@ -166,6 +174,7 @@
     <h2 id="pr-pay-title" class="ol-h5">To'lov va shartlar</h2>
     <p class="pr-legal">
       {% if can_pay %}To'lov ATMOS orqali UzCard va Humo kartalari bilan qabul qilinadi; karta ma'lumotlari faqat ATMOS himoyalangan sahifasida kiritiladi.
+      {% elif premium_ui.contact_url %}Hozircha to'lov Telegram orqali jamoamiz bilan amalga oshiriladi; UzCard va Humo kartalari bilan onlayn to'lov ATMOS orqali qo'shiladi.
       {% else %}Onlayn to'lov (UzCard va Humo, ATMOS orqali) ulanish jarayonida.{% endif %}
       To'lov qilish orqali siz <a href="/oferta">Ommaviy oferta</a> va
       <a href="/tolovni-qaytarish">To'lovni qaytarish siyosati</a> shartlarini qabul qilasiz.

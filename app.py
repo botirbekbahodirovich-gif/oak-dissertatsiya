@@ -1307,7 +1307,7 @@ def index():
 
 def compute_gender_stats():
     """Gender breakdown over all dissertations. Cached 30 min (processes all records)."""
-    cached = cache.get("gender_stats_v1")
+    cached = cache.get("gender_stats_v2")
     if cached is not None:
         return cached
     import re as _re
@@ -1315,29 +1315,53 @@ def compute_gender_stats():
     gender_by_degree = {"phd_male": 0, "phd_female": 0, "dsc_male": 0, "dsc_female": 0}
     gender_by_year = {}
     name_gender = {}
+    # Shown under the year chart: the latest announcement date we trust
+    # (sana_ishonchsiz rows carry OAK's migration day, not a real date) and
+    # when the scraper last stored a row.
+    last_date = updated_at = None
     try:
         from data import get_connection
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT olim, daraja, sana FROM dissertations WHERE olim IS NOT NULL AND TRIM(olim) <> ''")
+                # All rows, so a year's bar adds up to every announcement of
+                # that year; a row with no author name counts as "unknown".
+                cur.execute("SELECT olim, daraja, sana FROM dissertations")
                 for olim, daraja, sana in cur.fetchall():
-                    g = name_gender.get(olim)
-                    if g is None:
-                        g = detect_gender(olim)
-                        name_gender[olim] = g
+                    if not (olim or "").strip():
+                        g = "unknown"
+                    else:
+                        g = name_gender.get(olim)
+                        if g is None:
+                            g = detect_gender(olim)
+                            name_gender[olim] = g
                     dl = (daraja or "")
                     deg = "phd" if ("PHD" in dl.upper() or "фан" in dl.lower()) else "dsc"
                     if g in ("male", "female"):
                         key = f"{deg}_{g}"
                         if key in gender_by_degree:
                             gender_by_degree[key] += 1
-                        m = _re.search(r"(19|20)\d{2}", sana or "")
-                        if m:
-                            yr = m.group(0)
-                            slot = gender_by_year.setdefault(yr, {"male": 0, "female": 0})
-                            slot[g] += 1
+                    # Every record lands in its year; names the rules cannot
+                    # decide are kept as "unknown" instead of being dropped.
+                    m = _re.search(r"(19|20)\d{2}", sana or "")
+                    if m:
+                        yr = m.group(0)
+                        slot = gender_by_year.setdefault(
+                            yr, {"male": 0, "female": 0, "unknown": 0})
+                        slot[g if g in ("male", "female") else "unknown"] += 1
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT MAX(TO_DATE(sana, 'DD.MM.YYYY')) FROM dissertations "
+                        "WHERE sana ~ '^[0-9]{2}\\.[0-9]{2}\\.[0-9]{4}$' "
+                        "AND NOT COALESCE(sana_ishonchsiz, FALSE)")
+                    last_date = (cur.fetchone() or [None])[0]
+                    cur.execute("SELECT MAX(COALESCE(first_seen_at, created_at)) "
+                                "FROM dissertations")
+                    updated_at = (cur.fetchone() or [None])[0]
+            except Exception as e:
+                conn.rollback()
+                _log_silent(e)
         finally:
             conn.close()
         # distinct-researcher gender counts
@@ -1350,9 +1374,16 @@ def compute_gender_stats():
         "gender_stats": gender_stats,
         "gender_by_degree": gender_by_degree,
         "gender_by_year": {y: gender_by_year[y] for y in weekly_years},
+        "last_date": last_date.strftime("%d.%m.%Y") if last_date else "",
+        "updated_at": updated_at.strftime("%d.%m.%Y") if updated_at else "",
     }
-    cache.set("gender_stats_v1", result, timeout=1800)
+    cache.set("gender_stats_v2", result, timeout=1800)
     return result
+
+
+# Years OAK was moving from the single-stage doctorate to PhD/DSc; the year
+# chart marks them so their small totals are not read as a real trend.
+STATS_TRANSITION_YEARS = ("2015", "2016", "2017", "2018")
 
 
 @app.route("/stats")
@@ -1361,7 +1392,10 @@ def stats_page():
     return render_template("stats.html",
                            gender_stats=g["gender_stats"],
                            gender_by_degree=g["gender_by_degree"],
-                           gender_by_year=g["gender_by_year"])
+                           gender_by_year=g["gender_by_year"],
+                           gender_last_date=g.get("last_date", ""),
+                           gender_updated_at=g.get("updated_at", ""),
+                           transition_years=STATS_TRANSITION_YEARS)
 
 
 def _trends_data():

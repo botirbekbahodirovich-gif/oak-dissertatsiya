@@ -662,16 +662,22 @@
   </script>
   <script src="/static/js/olimlar-nav.js?v={{ STATIC_VERSION }}" defer></script>
   <script>
-  (function checkNotifs() {
-    fetch('/api/notifications/count')
-      .then(function(r) { return r.json(); })
-      .then(function(d) {
-        var b = document.getElementById('notif-badge');
-        if (!b) return;
-        if (d.count > 0) { b.textContent = d.count; b.style.display = 'inline-block'; }
-        else b.style.display = 'none';
-      }).catch(function() {});
-    setTimeout(checkNotifs, 60000);
+  (function () {
+    // Poll only where the bell is rendered (signed-in users). Guests used to
+    // poll every minute and get 401s in the console; a failed request stops it.
+    function checkNotifs() {
+      var b = document.getElementById('notif-badge');
+      if (!b) return;
+      fetch('/api/notifications/count')
+        .then(function(r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function(d) {
+          if (d.count > 0) { b.textContent = d.count; b.style.display = 'inline-block'; }
+          else b.style.display = 'none';
+          setTimeout(checkNotifs, 60000);
+        }).catch(function() {});
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', checkNotifs);
+    else checkNotifs();
   })();
 
   </script>

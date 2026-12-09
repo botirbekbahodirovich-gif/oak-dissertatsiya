@@ -13,12 +13,14 @@ _CSP = "; ".join((
     "object-src 'none'",
     "frame-ancestors 'none'",
     "form-action 'self'",
-    "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://telegram.org https://mc.yandex.ru",
+    "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://telegram.org https://mc.yandex.ru https://static.cloudflareinsights.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
     "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
     "img-src 'self' data: blob: https:",
-    "connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://mc.yandex.ru https://telegram.org https://oauth.telegram.org",
-    "frame-src https://oauth.telegram.org https://telegram.org",
+    "connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://mc.yandex.ru https://telegram.org https://oauth.telegram.org https://cloudflareinsights.com",
+    # Cloudflare Web Analytics (beacon) and Yandex Metrika (its iframe) are the
+    # site's own analytics; without these the browser console shows CSP errors.
+    "frame-src https://oauth.telegram.org https://telegram.org https://mc.yandex.ru",
     "upgrade-insecure-requests",
 ))
 
