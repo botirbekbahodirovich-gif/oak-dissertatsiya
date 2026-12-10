@@ -1,45 +1,63 @@
-{# Admin hub — /admin/analytics yuqorisi.
+{# Admin hub — /admin/analytics yuqorisi (sarlavha admin_analytics.html dagi page_header'da).
    Guruhlar va havolalar: utils/navigation.py:ADMIN_SERVICE_GROUPS (bu yerda
    link yozilmaydi). Raqamlar: services/admin_hub_metrics.py → `hub` (keshlangan).
 
-   DIZAYN ISTISNOSI (gibrid, foydalanuvchi qarori 2026-12-09): faqat yuqoridagi
-   "platforma ko'rsatkichlari" paneli shisha effektida — yarim shaffof oq yuza
-   + backdrop-filter. Ranglar faqat --color-* tokenlaridan (color-mix orqali),
-   gradient va soya yo'q. Xizmat kartalari oddiy tekis .ol-card uslubida. #}
+   DIZAYN ISTISNOSI (gibrid, foydalanuvchi qarori 2026-12-09/10):
+   - yuqoridagi "platforma ko'rsatkichlari" paneli shisha: yarim shaffof oq yuza +
+     backdrop-filter, ortida xiralashtirilgan (filter: blur) token rangli doiralar;
+   - ikonkalar "shisha ikonka": orqada token rangli doira, oldida yarim shaffof kvadrat.
+   Ranglar faqat --color-* tokenlaridan (color-mix orqali); gradient, soya va raw
+   rang yo'q. Brand-orange ishlatilmaydi (sahifada bitta aksent qoidasi).
+   Xizmat kartalarining o'zi oddiy tekis .ol-card uslubida. #}
 {% if current_user.is_authenticated and current_user.is_admin %}
 {%- macro fmt(n) -%}{{ '{:,}'.format(n|int).replace(',', ' ') }}{%- endmacro -%}
+{%- macro gicon(icon, tone) -%}
+<span class="ol-admin-hub__gicon ol-admin-hub__gicon--{{ tone or 'blue' }}" aria-hidden="true"><span><i class="bi {{ icon }}"></i></span></span>
+{%- endmacro -%}
+{#- 4 tagacha havola to'liq ko'rinadi; ko'p bo'lsa 3 tasi + "Yana N" (bitta havolani yashirish ma'nosiz). -#}
+{%- set CHIP_LIMIT = 3 -%}
+{%- set CHIP_FOLD_AT = 5 -%}
 <style>
-  .ol-admin-hub { --ah-glass: color-mix(in srgb, var(--color-white) 68%, transparent);
-                  --ah-glass-line: color-mix(in srgb, var(--color-white) 85%, transparent);
+  .ol-admin-hub { --ah-glass: color-mix(in srgb, var(--color-white) 66%, transparent);
+                  --ah-glass-line: color-mix(in srgb, var(--color-white) 88%, transparent);
                   margin-bottom: var(--space-40); }
   .ol-admin-hub__sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px;
                       overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
   .ol-admin-hub__h2 { margin:0 0 var(--space-4); }
   .ol-admin-hub__lead { margin:0; color:var(--color-text-secondary); font-size:var(--text-small); }
 
+  /* ── Shisha ikonka: orqada rangli doira, oldida yarim shaffof kvadrat ── */
+  .ol-admin-hub__gicon { --ah-tone:var(--color-action-blue-light); --ah-ink:var(--color-action-blue);
+    position:relative; flex:none; display:inline-block; width:44px; height:44px; isolation:isolate; }
+  .ol-admin-hub__gicon::before { content:""; position:absolute; z-index:-1; top:0; left:0; width:28px; height:28px;
+    border-radius:var(--radius-full); background:var(--ah-tone); }
+  .ol-admin-hub__gicon > span { position:absolute; right:0; bottom:0; width:34px; height:34px;
+    display:inline-flex; align-items:center; justify-content:center; border-radius:var(--radius-banner);
+    background:color-mix(in srgb, var(--color-white) 58%, transparent);
+    border:1px solid color-mix(in srgb, var(--color-white) 90%, transparent);
+    -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); color:var(--ah-ink); }
+  .ol-admin-hub__gicon i { font-size:var(--text-h5); line-height:1; }
+  .ol-admin-hub__gicon--green { --ah-tone:var(--color-success); --ah-ink:var(--color-success-ink); }
+  .ol-admin-hub__gicon--amber { --ah-tone:var(--color-notice); --ah-ink:var(--color-warning-ink); }
+  .ol-admin-hub__gicon--navy  { --ah-tone:var(--color-premium); --ah-ink:var(--color-premium); }
+  .ol-admin-hub__gicon--ai    { --ah-tone:var(--color-ai-background); --ah-ink:var(--color-ai-background); }
+
   /* ── Shisha hero ─────────────────────────────────────────────── */
   .ol-admin-hub__hero { position:relative; overflow:hidden; isolation:isolate;
     padding:var(--space-24); border:1px solid var(--color-border);
     border-radius:var(--radius-banner); background:var(--color-blue-soft); }
-  .ol-admin-hub__blob { position:absolute; z-index:-1; border-radius:var(--radius-full); }
-  .ol-admin-hub__blob--a { width:420px; height:420px; top:-180px; right:-80px; background:var(--color-orange-soft); }
-  .ol-admin-hub__blob--b { width:320px; height:320px; bottom:-40px; left:22%; background:var(--color-action-blue-light); opacity:.35; }
-  .ol-admin-hub__blob--c { width:200px; height:200px; top:40px; left:-60px; background:var(--color-success-soft); }
-  .ol-admin-hub__hero-top { display:flex; flex-wrap:wrap; justify-content:space-between;
-    align-items:flex-end; gap:var(--space-12); margin-bottom:var(--space-20); }
-  .ol-admin-hub__date { font-size:var(--text-meta); color:var(--color-text-secondary);
-    text-transform:uppercase; letter-spacing:.08em; margin:0 0 var(--space-4); }
+  /* Bezak doiralar xiralashtirilgan — chegarasi ko'rinmaydi, shisha ortida yumshoq rang bo'lib turadi. */
+  .ol-admin-hub__blob { position:absolute; z-index:-1; border-radius:var(--radius-full); filter:blur(48px); }
+  .ol-admin-hub__blob--a { width:360px; height:360px; top:-120px; right:-60px; background:var(--color-orange-soft); }
+  .ol-admin-hub__blob--b { width:300px; height:220px; top:24px; left:18%; background:var(--color-action-blue-light); opacity:.45; }
+  .ol-admin-hub__blob--c { width:280px; height:200px; bottom:-40px; right:22%; background:var(--color-success-soft); }
   .ol-admin-hub__hero-grid { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 1fr);
     gap:var(--space-16); }
   .ol-admin-hub__glass { background:var(--ah-glass); border:1px solid var(--ah-glass-line);
     border-radius:var(--radius-banner); padding:var(--space-20);
     -webkit-backdrop-filter:blur(16px) saturate(140%); backdrop-filter:blur(16px) saturate(140%); }
-  .ol-admin-hub__kpis { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--space-16); }
+  .ol-admin-hub__kpis { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--space-20) var(--space-16); }
   .ol-admin-hub__kpi { display:flex; gap:var(--space-12); align-items:flex-start; min-width:0; }
-  .ol-admin-hub__tile { flex:none; display:inline-flex; align-items:center; justify-content:center;
-    width:40px; height:40px; border-radius:var(--radius-banner);
-    background:var(--color-white); color:var(--color-action-blue); border:1px solid var(--color-border); }
-  .ol-admin-hub__tile i { font-size:var(--text-h5); line-height:1; }
   .ol-admin-hub__kpi-label { display:block; font-size:var(--text-small); color:var(--color-text-secondary); }
   .ol-admin-hub__kpi-value { display:block; font-size:var(--text-h3); font-weight:600; line-height:var(--leading-heading);
     color:var(--color-text-primary); font-variant-numeric:tabular-nums; }
@@ -69,6 +87,16 @@
   .ol-admin-hub__bar small { font-size:var(--text-meta); text-align:center; margin-top:var(--space-4);
     color:color-mix(in srgb, var(--color-white) 75%, transparent); }
 
+  /* ── Navbatlar (hero ichida, KPI'lar ostida) ── */
+  .ol-admin-hub__attention { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-8);
+    margin-top:var(--space-16); padding:var(--space-12) var(--space-16); }
+  .ol-admin-hub__attention-title { font-size:var(--text-small); font-weight:600; color:var(--color-text-primary);
+    margin-right:var(--space-4); }
+  .ol-admin-hub__pill { display:inline-flex; align-items:center; gap:var(--space-8); min-height:44px;
+    padding:0 var(--space-16); border:1px solid var(--color-border); border-radius:var(--radius-full);
+    background:var(--color-white); color:var(--color-warning-ink); font-size:var(--text-small); font-weight:600; text-decoration:none; }
+  .ol-admin-hub__pill:hover { border-color:var(--color-action-blue-light); color:var(--color-action-blue); text-decoration:none; }
+
   /* Himoyalar dinamikasi */
   .ol-admin-hub__trendbox { margin-top:var(--space-16); }
   .ol-admin-hub__trendbox-head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-8);
@@ -81,28 +109,27 @@
     font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
   .ol-admin-hub__month span { display:block; min-height:2px; margin-top:var(--space-4);
     border-radius:var(--space-4) var(--space-4) 0 0; background:var(--color-action-blue-light); }
-  .ol-admin-hub__month:last-child span { background:var(--color-action-blue); }
+  /* Joriy (tugamagan) oy: to'liq bo'yalmagan, punktir chegara + "*" belgisi. */
+  .ol-admin-hub__month--partial span { min-height:8px; background:var(--color-blue-soft);
+    border:1px dashed var(--color-action-blue); border-bottom:0; }
   .ol-admin-hub__month small { font-size:var(--text-meta); color:var(--color-text-muted); margin-top:var(--space-4); }
-
-  /* ── Diqqat qatori ───────────────────────────────────────────── */
-  .ol-admin-hub__attention { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-8);
-    margin:var(--space-24) 0 var(--space-16); }
-  .ol-admin-hub__attention-title { font-size:var(--text-small); font-weight:600; color:var(--color-text-primary);
-    margin-right:var(--space-4); }
-  .ol-admin-hub__pill { display:inline-flex; align-items:center; gap:var(--space-8); min-height:44px;
-    padding:0 var(--space-16); border:1px solid var(--color-border); border-radius:var(--radius-full);
-    background:var(--color-white); color:var(--color-warning-ink); font-size:var(--text-small); font-weight:600; text-decoration:none; }
-  .ol-admin-hub__pill:hover { border-color:var(--color-action-blue-light); color:var(--color-action-blue); text-decoration:none; }
+  .ol-admin-hub__chart-note { margin:var(--space-8) 0 0; font-size:var(--text-meta); color:var(--color-text-muted); }
 
   /* ── Xizmat kartalari ────────────────────────────────────────── */
-  .ol-admin-hub__grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:var(--space-16); }
+  .ol-admin-hub__services-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end;
+    gap:var(--space-8) var(--space-16); margin:var(--space-40) 0 var(--space-16); }
+  .ol-admin-hub__legend { display:flex; flex-wrap:wrap; gap:var(--space-8); margin:0; padding:0; list-style:none; }
+  .ol-admin-hub__empty-note { display:flex; gap:var(--space-8); align-items:flex-start; margin:0 0 var(--space-16);
+    padding:var(--space-12) var(--space-16); border-radius:var(--radius-default);
+    background:var(--color-background-soft); color:var(--color-text-secondary); font-size:var(--text-small); }
+  .ol-admin-hub__grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:var(--space-16); align-items:start; }
   .ol-admin-hub__card { display:flex; flex-direction:column; gap:var(--space-16); padding:var(--space-20);
     background:var(--color-white); border:1px solid var(--color-border); border-radius:var(--radius-default); min-width:0; }
   .ol-admin-hub__card:hover { border-color:var(--color-action-blue-light); }
   .ol-admin-hub__card--attention { border-top:2px solid var(--color-notice); }
   .ol-admin-hub__card--error { border-top:2px solid var(--color-error); }
+  .ol-admin-hub__card--empty { gap:var(--space-12); }
   .ol-admin-hub__card-head { display:flex; gap:var(--space-12); align-items:flex-start; }
-  .ol-admin-hub__card-head .ol-admin-hub__tile { background:var(--color-blue-soft); border-color:transparent; }
   .ol-admin-hub__card-title { margin:0; font-size:var(--text-h5); font-weight:600;
     line-height:var(--leading-heading); color:var(--color-text-primary); }
   .ol-admin-hub__card-desc { margin:var(--space-4) 0 0; font-size:var(--text-meta); line-height:var(--leading-meta); color:var(--color-text-muted); }
@@ -113,16 +140,29 @@
   .ol-admin-hub__metric dd { margin:var(--space-4) 0 0; font-size:var(--text-h5); font-weight:600;
     color:var(--color-text-primary); font-variant-numeric:tabular-nums; }
   .ol-admin-hub__metric dd small { display:block; font-size:var(--text-meta); font-weight:400; color:var(--color-text-muted); }
+  /* Bo'sh holat — ixcham bir qator: "Loyihalar 0 · 7 kunda faol 0" */
+  .ol-admin-hub__metrics--compact { display:flex; flex-wrap:wrap; gap:var(--space-4) var(--space-16); }
+  .ol-admin-hub__metrics--compact .ol-admin-hub__metric { display:flex; align-items:baseline; gap:var(--space-8);
+    padding:0; background:none; }
+  .ol-admin-hub__metrics--compact dd { margin:0; font-size:var(--text-small); color:var(--color-text-secondary); }
   .ol-admin-hub__note { display:flex; gap:var(--space-8); align-items:flex-start; margin:0; padding:var(--space-12);
     border-radius:var(--radius-default); font-size:var(--text-small); }
   .ol-admin-hub__note--empty { background:var(--color-background-soft); color:var(--color-text-secondary); }
   .ol-admin-hub__note--error { background:var(--color-error-soft); color:var(--color-error); }
+
+  /* Tezkor havolalar — pill chip (44px), 3 tadan ko'pi "Yana N" ostida. */
   .ol-admin-hub__links { list-style:none; display:flex; flex-wrap:wrap; gap:var(--space-8); margin:auto 0 0; padding:0; }
-  .ol-admin-hub__link { display:inline-flex; align-items:center; gap:var(--space-8); min-height:44px;
-    padding:0 var(--space-12); border:1px solid var(--color-border); border-radius:var(--radius-default);
-    color:var(--color-text-secondary); font-size:var(--text-small); text-decoration:none; background:var(--color-white); }
-  .ol-admin-hub__link:hover { border-color:var(--color-action-blue); color:var(--color-action-blue); text-decoration:none; }
-  .ol-admin-hub__link[aria-current="page"] { border-color:var(--color-action-blue); color:var(--color-action-blue); }
+  .ol-admin-hub__link, .ol-admin-hub__more > summary { display:inline-flex; align-items:center; gap:var(--space-8); min-height:44px;
+    padding:0 var(--space-16); border:1px solid var(--color-border); border-radius:var(--radius-full);
+    color:var(--color-text-secondary); font-size:var(--text-small); text-decoration:none; background:var(--color-white); cursor:pointer; }
+  .ol-admin-hub__link:hover, .ol-admin-hub__more > summary:hover { border-color:var(--color-action-blue); color:var(--color-action-blue); text-decoration:none; }
+  .ol-admin-hub__link[aria-current="page"] { border-color:var(--color-action-blue); color:var(--color-action-blue); background:var(--color-blue-soft); }
+  .ol-admin-hub__more-wrap:has(> .ol-admin-hub__more[open]) { flex-basis:100%; }
+  .ol-admin-hub__more { display:block; }
+  .ol-admin-hub__more > summary { list-style:none; background:var(--color-background-soft); }
+  .ol-admin-hub__more > summary::-webkit-details-marker { display:none; }
+  .ol-admin-hub__more[open] > summary { color:var(--color-action-blue); }
+  .ol-admin-hub__more-list { list-style:none; display:flex; flex-wrap:wrap; gap:var(--space-8); margin:var(--space-8) 0 0; padding:0; }
   .ol-admin-hub__foot { display:flex; flex-wrap:wrap; gap:var(--space-8); justify-content:space-between; align-items:center;
     margin-top:var(--space-16); font-size:var(--text-meta); color:var(--color-text-muted); }
   .ol-admin-hub__foot a { display:inline-flex; align-items:center; gap:var(--space-4); min-height:44px; }
@@ -141,13 +181,14 @@
   }
   /* Blur qo'llab-quvvatlanmasa — shaffoflik o'rniga to'liq oq yuza (matn kontrasti saqlanadi). */
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .ol-admin-hub__glass { background:var(--color-white); }
+    .ol-admin-hub__glass, .ol-admin-hub__gicon > span { background:var(--color-white); }
   }
 </style>
 
 <section class="ol-admin-hub" aria-labelledby="ol-admin-hub-title">
   {% set hl = hub.highlights if hub else None %}
   {% set today = hub.today if hub else None %}
+  <h2 id="ol-admin-hub-title" class="ol-admin-hub__sr">Platforma ko'rsatkichlari</h2>
 
   {# ── 1. Platforma ko'rsatkichlari (shisha) ── #}
   <div class="ol-admin-hub__hero">
@@ -155,21 +196,13 @@
     <span class="ol-admin-hub__blob ol-admin-hub__blob--b" aria-hidden="true"></span>
     <span class="ol-admin-hub__blob ol-admin-hub__blob--c" aria-hidden="true"></span>
 
-    <div class="ol-admin-hub__hero-top">
-      <div>
-        {% if hub and hub.generated_at %}<p class="ol-admin-hub__date">{{ hub.generated_at.strftime('%d.%m.%Y') }} · platforma holati</p>{% endif %}
-        <h2 id="ol-admin-hub-title" class="ol-h3 ol-admin-hub__h2">Xush kelibsiz, {{ current_user.username or 'admin' }}</h2>
-        <p class="ol-admin-hub__lead">Olimlar.uz xizmatlarining bugungi holati — raqamlar to'g'ridan-to'g'ri bazadan olinadi.</p>
-      </div>
-    </div>
-
     <div class="ol-admin-hub__hero-grid">
       <div class="ol-admin-hub__glass">
         {% if hl %}
         <div class="ol-admin-hub__kpis">
           {% for k in hl.kpis %}
           <div class="ol-admin-hub__kpi" data-kpi="{{ k.key }}">
-            <span class="ol-admin-hub__tile"><i class="bi {{ k.icon }}" aria-hidden="true"></i></span>
+            {{ gicon(k.icon, k.tone) }}
             <div>
               <span class="ol-admin-hub__kpi-label">{{ k.label }}</span>
               <span class="ol-admin-hub__kpi-value">{{ fmt(k.value) }}</span>
@@ -217,24 +250,44 @@
       </div>
     </div>
 
+    {# ── 2. Diqqat talab qiladigan navbatlar (hero ichida) ── #}
+    <div class="ol-admin-hub__glass ol-admin-hub__attention" role="status">
+      <span class="ol-admin-hub__attention-title">Navbatlar:</span>
+      {% set ns = namespace(any=false) %}
+      {% for g in admin_service_groups %}
+        {% set st = hub.groups.get(g.key) if hub else None %}
+        {% if st and st.state == 'attention' %}{% set ns.any = true %}
+        <a class="ol-admin-hub__pill ol-focusable" href="{{ g.links[0].href }}">
+          <i class="bi bi-exclamation-circle" aria-hidden="true"></i>{{ g.title }} — {{ fmt(st.pending) }} ta
+        </a>
+        {% endif %}
+      {% endfor %}
+      {% if not ns.any %}
+      <span class="ol-badge ol-badge--success"><i class="bi bi-check2-circle" aria-hidden="true"></i> Ko'rib chiqiladigan navbat yo'q</span>
+      {% endif %}
+    </div>
+
     <div class="ol-admin-hub__glass ol-admin-hub__trendbox">
       <div class="ol-admin-hub__trendbox-head">
         <h3 class="ol-h5" id="ol-admin-hub-months">Himoyalar dinamikasi — so'nggi 12 oy</h3>
         {% if hl %}<span class="ol-meta">Jami {{ fmt(hl.months_total) }} ta e'lon</span>{% endif %}
       </div>
       {% if hl and hl.months_total %}
+      {% set partial = hl.months | selectattr('partial') | list %}
       <div class="ol-admin-hub__months" aria-hidden="true">
         {% for m in hl.months %}
-        <div class="ol-admin-hub__month" title="{{ m.title }}: {{ m.count }} ta">
+        <div class="ol-admin-hub__month{% if m.partial %} ol-admin-hub__month--partial{% endif %}"
+             title="{{ m.title }}: {{ m.count }} ta{% if m.partial %} (oy davom etmoqda){% endif %}">
           <b>{{ fmt(m.count) }}</b>
           <span style="height:{{ m.pct }}%"></span>
-          <small>{{ m.label }}</small>
+          <small>{{ m.label }}{% if m.partial %}*{% endif %}</small>
         </div>
         {% endfor %}
       </div>
+      {% if partial %}<p class="ol-admin-hub__chart-note">* {{ partial[0].title }} — oy davom etmoqda, raqam to'liq emas.</p>{% endif %}
       <table class="ol-admin-hub__sr" aria-labelledby="ol-admin-hub-months">
         <tr><th scope="col">Oy</th><th scope="col">Himoyalar</th></tr>
-        {% for m in hl.months %}<tr><td>{{ m.title }}</td><td>{{ m.count }}</td></tr>{% endfor %}
+        {% for m in hl.months %}<tr><td>{{ m.title }}{% if m.partial %} (oy davom etmoqda){% endif %}</td><td>{{ m.count }}</td></tr>{% endfor %}
       </table>
       {% elif hl %}
       <p class="ol-admin-hub__note ol-admin-hub__note--empty"><i class="bi bi-inbox" aria-hidden="true"></i> So'nggi 12 oyda himoya e'lonlari topilmadi.</p>
@@ -244,26 +297,19 @@
     </div>
   </div>
 
-  {# ── 2. Diqqat talab qiladigan navbatlar ── #}
-  <div class="ol-admin-hub__attention" role="status">
-    <span class="ol-admin-hub__attention-title">Navbatlar:</span>
-    {% set ns = namespace(any=false) %}
-    {% for g in admin_service_groups %}
-      {% set st = hub.groups.get(g.key) if hub else None %}
-      {% if st and st.state == 'attention' %}{% set ns.any = true %}
-      <a class="ol-admin-hub__pill ol-focusable" href="{{ g.links[0].href }}">
-        <i class="bi bi-exclamation-circle" aria-hidden="true"></i>{{ g.title }} — {{ fmt(st.pending) }} ta
-      </a>
-      {% endif %}
-    {% endfor %}
-    {% if not ns.any %}
-    <span class="ol-badge ol-badge--success"><i class="bi bi-check2-circle" aria-hidden="true"></i> Ko'rib chiqiladigan navbat yo'q</span>
-    {% endif %}
-  </div>
-
   {# ── 3. Xizmatlar ── #}
-  <h2 class="ol-h4 ol-admin-hub__h2" id="ol-admin-hub-services">Xizmatlar</h2>
-  <p class="ol-admin-hub__lead" style="margin-bottom:var(--space-16)">{{ admin_service_groups|length }} ta bo'lim: holat, asosiy ko'rsatkich va tezkor havolalar.</p>
+  {% set counts = namespace(empty=0) %}
+  {% for g in admin_service_groups %}{% set st = hub.groups.get(g.key) if hub else None %}{% if st and st.state == 'empty' %}{% set counts.empty = counts.empty + 1 %}{% endif %}{% endfor %}
+  <div class="ol-admin-hub__services-head">
+    <div>
+      <h2 class="ol-h4 ol-admin-hub__h2" id="ol-admin-hub-services">Xizmatlar</h2>
+      <p class="ol-admin-hub__lead">{{ admin_service_groups|length }} ta bo'lim: holat, asosiy ko'rsatkich va tezkor havolalar.</p>
+    </div>
+  </div>
+  {% if counts.empty %}
+  <p class="ol-admin-hub__empty-note"><i class="bi bi-inbox" aria-hidden="true"></i>
+    Hali ma'lumot yo'q: {{ counts.empty }} ta xizmat hozircha ishlatilmagan. Foydalanilganda raqamlar shu kartalarda avtomatik paydo bo'ladi.</p>
+  {% endif %}
   <div class="ol-admin-hub__grid" aria-labelledby="ol-admin-hub-services">
     {% for g in admin_service_groups %}
     {% set st = hub.groups.get(g.key) if hub else None %}
@@ -271,15 +317,15 @@
     <article class="ol-admin-hub__card ol-admin-hub__card--{{ state }}" data-group="{{ g.key }}" data-state="{{ state }}"
              aria-labelledby="ah-{{ g.key }}">
       <div class="ol-admin-hub__card-head">
-        <span class="ol-admin-hub__tile"><i class="bi {{ g.icon }}" aria-hidden="true"></i></span>
+        {{ gicon(g.icon, g.tone) }}
         <div>
           <h3 class="ol-admin-hub__card-title" id="ah-{{ g.key }}">{{ g.title }}</h3>
           <p class="ol-admin-hub__card-desc">{{ g.description }}</p>
           <div class="ol-admin-hub__status">
           {% if state == 'ok' %}<span class="ol-badge ol-badge--success">Ishlayapti</span>
-        {% elif state == 'attention' %}<span class="ol-badge ol-badge--notice">Ko'rib chiqish: {{ fmt(st.pending) }}</span>
-        {% elif state == 'empty' %}<span class="ol-badge ol-badge--neutral">Ma'lumot yo'q</span>
-        {% else %}<span class="ol-badge ol-badge--error">Xato</span>{% endif %}
+          {% elif state == 'attention' %}<span class="ol-badge ol-badge--notice">Ko'rib chiqish: {{ fmt(st.pending) }}</span>
+          {% elif state == 'empty' %}<span class="ol-badge ol-badge--neutral">Ma'lumot yo'q</span>
+          {% else %}<span class="ol-badge ol-badge--error">Xato</span>{% endif %}
           </div>
         </div>
       </div>
@@ -290,28 +336,38 @@
         Ko'rsatkichni olib bo'lmadi. Jadval mavjudligini tekshiring yoki keyinroq yangilang.
       </p>
       {% else %}
-      <dl class="ol-admin-hub__metrics">
+      <dl class="ol-admin-hub__metrics{% if state == 'empty' %} ol-admin-hub__metrics--compact{% endif %}">
         {% for m in st.metrics %}
         <div class="ol-admin-hub__metric">
           <dt>{{ m.label }}</dt>
-          <dd>{{ fmt(m.value) }}{% if m.hint %}<small>{{ m.hint }}</small>{% endif %}</dd>
+          <dd>{{ fmt(m.value) }}{% if m.hint and state != 'empty' %}<small>{{ m.hint }}</small>{% endif %}</dd>
         </div>
         {% endfor %}
       </dl>
-      {% if state == 'empty' %}
-      <p class="ol-admin-hub__note ol-admin-hub__note--empty">
-        <i class="bi bi-inbox" aria-hidden="true"></i>
-        Hali ma'lumot yo'q — xizmat ishlatilganda raqamlar shu yerda paydo bo'ladi.
-      </p>
-      {% endif %}
       {% endif %}
 
       <ul class="ol-admin-hub__links" aria-label="{{ g.title }}: tezkor havolalar">
-        {% for item in g.links %}
+        {% set fold = g.links|length >= CHIP_FOLD_AT %}
+        {% for item in (g.links[:CHIP_LIMIT] if fold else g.links) %}
         <li><a class="ol-admin-hub__link ol-focusable" href="{{ item.href }}"
                {% if nav_item_active(item, request.path) %}aria-current="page"{% endif %}>
           <i class="bi {{ item.icon }}" aria-hidden="true"></i>{{ item.label }}</a></li>
         {% endfor %}
+        {% if fold %}
+        <li class="ol-admin-hub__more-wrap">
+          <details class="ol-admin-hub__more">
+            <summary class="ol-focusable" aria-label="{{ g.title }}: yana {{ g.links|length - CHIP_LIMIT }} ta havola">
+              <i class="bi bi-three-dots" aria-hidden="true"></i>Yana {{ g.links|length - CHIP_LIMIT }}</summary>
+            <ul class="ol-admin-hub__more-list">
+              {% for item in g.links[CHIP_LIMIT:] %}
+              <li><a class="ol-admin-hub__link ol-focusable" href="{{ item.href }}"
+                     {% if nav_item_active(item, request.path) %}aria-current="page"{% endif %}>
+                <i class="bi {{ item.icon }}" aria-hidden="true"></i>{{ item.label }}</a></li>
+              {% endfor %}
+            </ul>
+          </details>
+        </li>
+        {% endif %}
       </ul>
     </article>
     {% endfor %}

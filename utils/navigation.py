@@ -258,6 +258,9 @@ class AdminServiceGroup:
     icon: str
     description: str
     links: tuple[NavItem, ...] = ()
+    # Ikonka rangi (admin_services_grid.html dagi .ol-admin-hub__gicon--<tone>):
+    # blue | green | amber | navy | ai. Faqat token juftliklari, brand-orange emas.
+    tone: str = 'blue'
 
 
 def _svc(href: str) -> NavItem:
@@ -278,12 +281,14 @@ ADMIN_SERVICE_GROUPS: tuple[AdminServiceGroup, ...] = (
          NavItem("OAK importi navbati", "/admin/data-quality/oak-ingest", icon="bi-inbox"),
          NavItem("Dublikatlar", "/admin/data-quality/duplicates", icon="bi-files"),
          NavItem("Bazani ochish", "/dissertatsiyalar", icon="bi-box-arrow-up-right")),
+        tone="blue",
     ),
     AdminServiceGroup(
         "profiles", "Olim profillari", "bi-person-badge",
         "Kabinet orqali biriktirilgan profillar",
         (NavItem("Profil nomlari", "/admin/usernames", icon="bi-at"),
          NavItem("Olimlar katalogi", "/olimlar", icon="bi-box-arrow-up-right")),
+        tone="green",
     ),
     AdminServiceGroup(
         "advisors", "Ilmiy rahbar va kengashlar", "bi-diagram-3",
@@ -291,11 +296,13 @@ ADMIN_SERVICE_GROUPS: tuple[AdminServiceGroup, ...] = (
         (NavItem("Rahbar topish", "/rahbar-topish", icon="bi-box-arrow-up-right"),
          NavItem("Ilmiy kengashlar", "/councils", icon="bi-box-arrow-up-right"),
          _svc("/admin/institutions")),
+        tone="amber",
     ),
     AdminServiceGroup(
         "ai_topics", "AI mavzu tahlili", "bi-stars",
         "Mavzu o'xshashligi va AI so'rovlari",
         (NavItem("Tahlil sahifasi", "/tahlil", icon="bi-box-arrow-up-right"),),
+        tone="ai",
     ),
     AdminServiceGroup(
         "articles", "Xalqaro maqolalar", "bi-globe2",
@@ -303,27 +310,32 @@ ADMIN_SERVICE_GROUPS: tuple[AdminServiceGroup, ...] = (
         (_svc("/admin/articles"), _svc("/admin/articles/import"),
          _svc("/admin/articles/discovery"), _svc("/admin/articles/metadata-sync"),
          _svc("/admin/scientific-fields")),
+        tone="blue",
     ),
     AdminServiceGroup(
         "journals", "Jurnallar va tekshiruv", "bi-journals",
         "Jurnallar bazasi va qaroqchi jurnallar",
         (_svc("/admin/journals"),
          NavItem("Jurnal tekshiruvi", "/jurnal-tekshirish", icon="bi-box-arrow-up-right")),
+        tone="amber",
     ),
     AdminServiceGroup(
         "opportunities", "Grant, konferensiya, muddat", "bi-calendar-event",
         "Imkoniyatlar va smart eslatmalar",
         (_svc("/admin/grants"), _svc("/admin/conferences"), _svc("/admin/reminders")),
+        tone="green",
     ),
     AdminServiceGroup(
         "builder", "Dissertatsiya konstruktori", "bi-tools",
         "Foydalanuvchi loyihalari",
         (NavItem("Konstruktor", "/workspace", icon="bi-box-arrow-up-right"),),
+        tone="navy",
     ),
     AdminServiceGroup(
         "kafedra", "Kafedra hujjatlari", "bi-file-earmark-word",
         "AI bilan yaratiladigan hujjatlar",
         (NavItem("Generator", "/kafedra/", icon="bi-box-arrow-up-right"),),
+        tone="blue",
     ),
     AdminServiceGroup(
         "analytics", "Tahlil va statistika", "bi-graph-up-arrow",
@@ -331,18 +343,21 @@ ADMIN_SERVICE_GROUPS: tuple[AdminServiceGroup, ...] = (
         (NavItem("Tashriflar jadvali", "/admin/analytics#ah-visits", icon="bi-table"),
          _svc("/admin/acquisition"),
          NavItem("Ommaviy statistika", "/stats", icon="bi-box-arrow-up-right")),
+        tone="amber",
     ),
     AdminServiceGroup(
         "courses", "Kurslar va bildirishnomalar", "bi-megaphone",
         "Kurslarga talab va e'lon bannerlari",
         (_svc("/admin/courses"),
          NavItem("Banner yuborish", "/admin/analytics#ah-broadcast", icon="bi-broadcast")),
+        tone="green",
     ),
     AdminServiceGroup(
         "premium", "Premium obunalar", "bi-star",
         "Obunalar va ATMOS to'lovlari",
         (_svc("/admin/payments"),
          NavItem("Premium sahifasi", "/premium", icon="bi-box-arrow-up-right")),
+        tone="navy",
     ),
     AdminServiceGroup(
         "content", "Kontent va tashkilotlar", "bi-collection",
@@ -350,6 +365,7 @@ ADMIN_SERVICE_GROUPS: tuple[AdminServiceGroup, ...] = (
         (_svc("/admin/yangiliklar"), _svc("/admin/blog"), _svc("/admin/vacancies"),
          _svc("/admin/universities"), _svc("/admin/universities/licenses"),
          _svc("/admin/survey"), _svc("/admin/reyting"), _svc("/admin/data-quality")),
+        tone="blue",
     ),
 )
 

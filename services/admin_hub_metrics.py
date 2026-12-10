@@ -252,18 +252,20 @@ def _highlights(cur):
         'title': f"{_MONTHS_UZ[m.month - 1]} {m.year}",
         'count': by_month.get(m, 0),
         'pct': round(by_month.get(m, 0) * 100 / peak),
+        # Joriy oy hali tugamagan — past ustun "tushish" deb o'qilmasin.
+        'partial': m == months[-1],
     } for m in months]
 
     kpis = [
-        {'key': 'dissertations', 'label': 'Dissertatsiyalar', 'icon': 'bi-journal-text',
+        {'key': 'dissertations', 'tone': 'blue', 'label': 'Dissertatsiyalar', 'icon': 'bi-journal-text',
          'value': int(total or 0),
          'hint': f"PhD {int(phd or 0):,} · DSc {int(dsc or 0):,}".replace(',', ' ')},
-        {'key': 'scholars', 'label': 'Olimlar', 'icon': 'bi-people',
+        {'key': 'scholars', 'tone': 'green', 'label': 'Olimlar', 'icon': 'bi-people',
          'value': int(scholars or 0), 'hint': 'Bazadagi noyob mualliflar'},
-        {'key': 'new_defenses', 'label': 'Yangi himoyalar', 'icon': 'bi-mortarboard',
+        {'key': 'new_defenses', 'tone': 'amber', 'label': 'Yangi himoyalar', 'icon': 'bi-mortarboard',
          'value': int(new30 or 0), 'hint': "So'nggi 30 kun, e'lon sanasi bo'yicha",
          'trend': _trend(new30, prev30)},
-        {'key': 'institutions', 'label': 'Muassasalar', 'icon': 'bi-bank',
+        {'key': 'institutions', 'tone': 'navy', 'label': 'Muassasalar', 'icon': 'bi-bank',
          'value': int(institutions or 0), 'hint': 'Himoya bo\'lgan tashkilotlar'},
     ]
     return {'kpis': kpis, 'months': series,

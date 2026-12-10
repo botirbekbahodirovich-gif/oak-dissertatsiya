@@ -192,6 +192,35 @@ class GroupRenderingTests(AdminHubTestCase):
         self.assertIn("Ko'rsatkichni olib bo'lmadi", html)
         self.assertIn('Ishlayapti', html)
 
+    def test_single_h1_from_page_header(self):
+        html = self.get_hub(_payload({}))
+        self.assertEqual(len(re.findall(r'<h1\b', html)), 1)
+        self.assertIn('ol-page-header__title">Admin panel</h1>', html)
+
+    def test_more_than_three_links_fold_into_yana(self):
+        html = self.get_hub(_payload({}))
+        content = next(g for g in ADMIN_SERVICE_GROUPS if g.key == 'content')
+        self.assertIn(f'Yana {len(content.links) - 3}', html)
+        self.assertIn('<details class="ol-admin-hub__more">', html)
+
+    def test_glass_icon_uses_group_tone(self):
+        html = self.get_hub(_payload({}))
+        premium = next(g for g in ADMIN_SERVICE_GROUPS if g.key == 'premium')
+        self.assertIn(f'ol-admin-hub__gicon--{premium.tone}', html)
+
+    def test_current_month_is_marked_partial(self):
+        payload = _payload({})
+        payload['highlights']['months'][0]['partial'] = True
+        html = self.get_hub(payload).replace('&#39;', "'")
+        self.assertIn('ol-admin-hub__month--partial', html)
+        self.assertIn('oy davom etmoqda', html)
+
+    def test_empty_cards_are_compact_with_one_shared_note(self):
+        html = self.get_hub(_payload({'builder': 'empty', 'kafedra': 'empty'})).replace('&#39;', "'")
+        self.assertIn('ol-admin-hub__metrics--compact', html)
+        self.assertEqual(html.count("Hali ma'lumot yo'q"), 1)
+        self.assertIn('2 ta xizmat hozircha ishlatilmagan', html)
+
     def test_no_queue_shows_success_message(self):
         html = self.get_hub(_payload({})).replace('&#39;', "'")
         self.assertIn("Ko'rib chiqiladigan navbat yo'q", html)

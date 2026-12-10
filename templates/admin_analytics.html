@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Admin tahlili — Olimlar.uz{% endblock %}
+{% from "components/page_header.html" import page_header %}
+{% block title %}Admin panel — Olimlar.uz{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -104,12 +105,12 @@
 {%- macro flag(country) -%}
 {%- if country and country != 'XX' -%}<span class="ol-meta" title="Mamlakat">{{ country }}</span>{%- endif -%}
 {%- endmacro -%}
-<div class="page-heading">
-  <div>
-    <h1><i class="bi bi-speedometer2"></i> Admin tahlili</h1>
-    <p>Tashriflar va onlayn foydalanuvchilar statistikasi</p>
-  </div>
-</div>
+{# Yagona sarlavha: avval eski .page-heading H1 + hub ichidagi "Xush kelibsiz" H2
+   ketma-ket turardi. Endi bitta page_header; salomlashish izohda. #}
+{{ page_header('Admin panel',
+               "Xush kelibsiz, " ~ (current_user.username or 'admin') ~ ". Olimlar.uz xizmatlarining bugungi holati — raqamlar to'g'ridan-to'g'ri bazadan olinadi.",
+               crumbs=[('Bosh sahifa', '/')],
+               meta=([hub.generated_at.strftime('%d.%m.%Y') ~ ' · platforma holati'] if hub and hub.generated_at else None)) }}
 
 {# Admin sahifalari o'rtasidagi yagona navigatsiya nuqtasi. #}
 {% include "components/admin_services_grid.html" %}
