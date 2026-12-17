@@ -2439,6 +2439,13 @@ def api_protection():
 
         cache.set(cache_key, current + 1, timeout=60)
 
+        # Our own cron jobs (GitHub Actions, deploy/*.sh) call the API with
+        # curl and a valid X-API-Key; let them past the user-agent block.
+        cron_key = os.environ.get('REMINDERS_API_KEY', '')
+        provided_key = request.headers.get('X-API-Key') or ''
+        if cron_key and provided_key and _secrets.compare_digest(provided_key, cron_key):
+            return None
+
         # Block obvious scraping (automated user agents)
         ua = request.headers.get('User-Agent', '').lower()
         scrapy_agents = ['scrapy', 'wget', 'curl', 'python-requests', 'httpclient', 'bot', 'spider', 'crawl']
